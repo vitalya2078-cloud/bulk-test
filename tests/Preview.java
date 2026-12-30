@@ -4,11 +4,12 @@ import java.awt.*;
 import java.awt.geom.*;
 import java.awt.image.BufferedImage;
 import java.io.*;
-import java.nio.*;
 import java.nio.file.*;
-import java.util.Base64;
+import java.util.Map;
 
-/** Готовит кадры для tests/preview.mjs: геометрия Scene в JSON, Hud в PNG. */
+import android.opengl.GLES20;
+
+/** Готовит кадры для tests/preview.mjs: вызовы OpenGL от GameRenderer в JSON, Hud в PNG. */
 public final class Preview implements Hud.Pen {
     static final int W = 1600, H = 720;
     final Graphics2D g;
@@ -33,14 +34,7 @@ public final class Preview implements Hud.Pen {
         g.fill(new Rectangle2D.Float(0, 0, w, h));
     }
 
-    static String b64(float[] v, int n) {
-        ByteBuffer b = ByteBuffer.allocate(n * 4).order(ByteOrder.LITTLE_ENDIAN);
-        b.asFloatBuffer().put(v, 0, n);
-        return "\"" + Base64.getEncoder().encodeToString(b.array()) + "\"";
-    }
-    static String js(String s) { return "\"" + s.replace("\n", "\\n").replace("\"", "\\\"") + "\""; }
-
-    static void aim(Game g, Game.Drone d) {
+    static void aim(Game g, Enemies.Drone d) {
         for (int i = 0; i < 20; i++) {
             float[] c = new float[3]; g.cameraPos(c);
             float x = d.x - c[0], y = d.y - c[1], z = d.z - c[2];
@@ -50,21 +44,15 @@ public final class Preview implements Hud.Pen {
 
     public static void main(String[] a) throws Exception {
         File out = new File(a[0]); out.mkdirs();
-        StringBuilder sh = new StringBuilder("{\"w\":" + W + ",\"h\":" + H);
-        String[][] src = {{"wv", Shaders.WORLD_V}, {"wf", Shaders.WORLD_F}, {"pv", Shaders.SPRITE_V}, {"pf", Shaders.SPRITE_F}, {"sv", Shaders.SKY_V}, {"sf", Shaders.SKY_F}};
-        for (String[] s : src) {
-            sh.append(",\"" + s[0] + "\":" + js(s[1]));
-            Files.write(new File(out, s[0] + (s[0].endsWith("v") ? ".vert" : ".frag")).toPath(), ("#version 100\n" + s[1]).getBytes("UTF-8"));
-        }
-        sh.append(",\"frames\":[");
         String[] names = {"menu", "third", "first", "wall", "pause", "over"};
         for (int k = 0; k < names.length; k++) {
             Game g = new Game(5); Controls c = new Controls(); c.resize(W, H); g.best = 480;
             if (k == 0) for (int i = 0; i < 60; i++) g.update(0.016f, 0, 0, 0, 0, false);
             else {
                 g.tap(); g.wave = 4; g.stateT = 5; g.score = 340; g.clearSpawnsForTest();
-                Game.Drone h = g.addDroneForTest(-3, 2.6f, -6, true);
-                g.addDroneForTest(1.5f, 2f, -3, false); g.addDroneForTest(5, 2.4f, -9, false);
+                Enemies.Drone h = g.enemies.addForTest(-3, 2.6f, -6, Enemies.HEAVY);
+                g.enemies.addForTest(1.5f, 2f, -3, Enemies.SCOUT); g.enemies.addForTest(5, 2.4f, -9, Enemies.SCOUT);
+                g.enemies.addForTest(3f, 2f, -12, Enemies.DIVER);
                 Game.Pickup p = new Game.Pickup(); p.x = -2; p.z = 1.5f; p.t = 10; g.pickups.add(p);
                 g.thirdPerson = k != 2;
                 if (k == 3) { g.px = -8; g.pz = 21; }
@@ -77,17 +65,18 @@ public final class Preview implements Hud.Pen {
                 if (k == 4) c.pause();
                 if (k == 5) { g.damagePlayer(999); for (int i = 0; i < 80; i++) g.update(0.016f, 0, 0, 0, 0, false); }
             }
-            Scene s = new Scene(); s.buildWorld(g); s.frame(g, (float) W / H);
-            if (k > 0) sh.append(",");
-            sh.append("{\"name\":\"" + names[k] + "\",\"vp\":" + b64(s.vp, 16) + ",\"cam\":" + b64(s.cam, 3) + ",\"sky\":" + b64(s.sky, 20)
-                + ",\"world\":" + b64(s.world.v, s.world.size) + ",\"actors\":" + b64(s.actors.v, s.actors.size) + ",\"weapon\":" + b64(s.weapon.v, s.weapon.size)
-                + ",\"shadows\":" + b64(s.shadows.v, s.shadows.size) + ",\"glows\":" + b64(s.glows.v, s.glows.size) + ",\"weaponGlows\":" + b64(s.weaponGlows.v, s.weaponGlows.size) + "}");
-            System.out.println("  " + names[k] + ": вершин мир " + s.world.vertices() + ", кадр " + (s.actors.vertices() + s.weapon.vertices()) + ", пятна " + (s.glows.vertices() + s.shadows.vertices()));
+            GLES20.reset();
+            GameRenderer r = new GameRenderer(g, c);
+            r.onSurfaceCreated(null, null); r.onSurfaceChanged(null, W, H); r.onDrawFrame(null);
+            Files.write(new File(out, names[k] + ".json").toPath(), ("[" + String.join(",", GLES20.log) + "]").getBytes("UTF-8"));
+            for (Map.Entry<Integer, String> e : GLES20.sources.entrySet())
+                Files.write(new File(out, "s" + e.getKey() + (GLES20.isVertex(e.getKey()) ? ".vert" : ".frag")).toPath(), ("#version 100\n" + e.getValue()).getBytes("UTF-8"));
             BufferedImage im = new BufferedImage(W, H, BufferedImage.TYPE_INT_ARGB);
             Hud.draw(new Preview(im.createGraphics()), g, c);
             javax.imageio.ImageIO.write(im, "png", new File(out, "hud-" + names[k] + ".png"));
         }
-        Files.write(new File(out, "frames.json").toPath(), sh.append("]}").toString().getBytes("UTF-8"));
+        Files.write(new File(out, "frames.json").toPath(),
+            ("{\"w\":" + W + ",\"h\":" + H + ",\"names\":[\"" + String.join("\",\"", names) + "\"]}").getBytes("UTF-8"));
         // Иконка приложения рисуется тем же кодом: res/drawable/icon.png
         if (a.length > 1) {
             int n = 192;
@@ -95,12 +84,15 @@ public final class Preview implements Hud.Pen {
             Preview p = new Preview(im.createGraphics());
             p.g.setPaint(new GradientPaint(0, 0, new Color(0x1B1D45), 0, n, new Color(0xE0704F)));
             p.g.fill(new RoundRectangle2D.Float(0, 0, n, n, 44, 44));
+            p.circle(96, 96, 74, 0x40FFFFFF);
+            p.rect(18, 88, 174, 104, 8, 0xFF46DDF2);
+            int[][] px = {{96, 26, 50, 96}, {96, 26, 142, 96}, {96, 166, 50, 96}, {96, 166, 142, 96}};
+            int[] col = {0xE58BFF, 0xB34BE0, 0x7E2FB0, 0x5B2188};
             for (int i = 0; i < 4; i++) {
-                float x = i % 2 == 0 ? 46 : 146, y = i < 2 ? 50 : 142;
-                p.line(96, 96, x, y, 11, 0xFF23233A); p.circle(x, y, 23, 0x66FFFFFF); p.ring(x, y, 23, 5, 0xFFF4F6FB);
+                p.g.setColor(new Color(col[i]));
+                p.g.fillPolygon(new int[]{px[i][0], px[i][2], 96}, new int[]{px[i][1], px[i][3], 96}, 3);
             }
-            p.circle(96, 96, 40, 0xFF23233A); p.circle(96, 96, 33, 0xFF75489A);
-            p.rect(72, 86, 120, 104, 9, 0xFFFF4B73); p.circle(96, 95, 6, 0xFFFFFFFF);
+            p.circle(96, 96, 13, 0xFFFF4B73); p.circle(96, 96, 5, 0xFFFFFFFF);
             javax.imageio.ImageIO.write(im, "png", new File(a[1]));
         }
     }

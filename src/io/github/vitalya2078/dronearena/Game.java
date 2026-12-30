@@ -40,13 +40,6 @@ public final class Game {
         }
     }
 
-    public static final class Drone {
-        public float x, y, z, baseY, phase, strafe, strafeT, fireT, flash, spin;
-        public int hp, maxHp;
-        public boolean heavy;
-        public float radius() { return heavy ? 1.0f : 0.7f; }
-    }
-
     public static final class Shot {
         public float x, y, z, dx, dy, dz, life;
         public boolean enemy;
@@ -62,7 +55,9 @@ public final class Game {
     }
 
     public final ArrayList<Box> boxes = new ArrayList<>();
-    public final ArrayList<Drone> drones = new ArrayList<>();
+    /** Враги (зона Claude Duet, см. Enemies.java). */
+    public final Enemies enemies;
+    public final ArrayList<Enemies.Drone> drones;
     public final ArrayList<Shot> shots = new ArrayList<>();
     public final ArrayList<Particle> particles = new ArrayList<>();
     public final ArrayList<Pickup> pickups = new ArrayList<>();
@@ -77,8 +72,6 @@ public final class Game {
     /** Последний счёт, побивший рекорд (чтобы HUD сохранил его). */
     public boolean newBest;
 
-    private int toSpawn, heavyToSpawn;
-    private float spawnT;
     private final Random rnd;
 
     // Рабочие массивы, чтобы не создавать объекты каждый кадр.
@@ -87,6 +80,8 @@ public final class Game {
 
     public Game(long seed) {
         rnd = new Random(seed);
+        enemies = new Enemies(this, seed * 31 + 7);
+        drones = enemies.drones;
         buildLevel();
         resetPlayer();
     }
@@ -116,7 +111,7 @@ public final class Game {
 
     /** Начать новую игру с первой волны. */
     public void start() {
-        drones.clear(); shots.clear(); particles.clear(); pickups.clear();
+        enemies.clear(); shots.clear(); particles.clear(); pickups.clear();
         resetPlayer();
         score = 0; kills = 0; wave = 0; newBest = false;
         nextWave();
@@ -124,15 +119,12 @@ public final class Game {
 
     private void nextWave() {
         wave++;
-        toSpawn = Math.min(3 + 2 * wave, 26);
-        heavyToSpawn = wave >= 3 ? Math.min((wave - 1) / 2, 6) : 0;
-        spawnT = 0.5f;
+        enemies.startWave(wave);
         state = PLAYING;
         stateT = 0;
     }
 
-    public int aliveLimit() { return Math.min(6 + wave / 2, 12); }
-    public int remaining() { return toSpawn + heavyToSpawn + drones.size(); }
+    public int remaining() { return enemies.remaining(); }
 
     // ---------------------------------------------------------------- камера
 
@@ -209,21 +201,8 @@ public final class Game {
     }
 
     /** Расстояние до ближайшего дрона по лучу (или -1). */
-    float rayDrone(float ox, float oy, float oz, float dx, float dy, float dz, float max, Drone[] hit) {
-        float best = -1;
-        for (int i = 0; i < drones.size(); i++) {
-            Drone d = drones.get(i);
-            float r = d.radius() * 1.15f; // небольшая помощь в прицеливании
-            float lx = d.x - ox, ly = d.y - oy, lz = d.z - oz;
-            float tc = lx * dx + ly * dy + lz * dz;
-            if (tc < 0) continue;
-            float d2 = lx * lx + ly * ly + lz * lz - tc * tc;
-            if (d2 > r * r) continue;
-            float t = tc - (float) Math.sqrt(r * r - d2);
-            if (t < 0) t = 0;
-            if (t < max && (best < 0 || t < best)) { best = t; if (hit != null) hit[0] = d; }
-        }
-        return best;
+    float rayDrone(float ox, float oy, float oz, float dx, float dy, float dz, float max, Enemies.Drone[] hit) {
+        return enemies.ray(ox, oy, oz, dx, dy, dz, max, hit);
     }
 
     // ---------------------------------------------------------------- шаг игры
@@ -246,7 +225,7 @@ public final class Game {
 
         if (state == MENU || state == OVER) {
             yaw += dt * 0.15f; // медленный облёт арены на заставке
-            updateDrones(dt, false);
+            enemies.update(dt, false);
             updateShots(dt);
             return;
         }
@@ -262,12 +241,12 @@ public final class Game {
         fireCooldown -= dt;
         if (fire && fireCooldown <= 0) { firePlayer(); fireCooldown = FIRE_DELAY; }
 
-        if (state == PLAYING) spawnDrones(dt);
-        updateDrones(dt, true);
+        if (state == PLAYING) enemies.spawn(dt);
+        enemies.update(dt, true);
         updateShots(dt);
         updatePickups(dt);
 
-        if (state == PLAYING && toSpawn == 0 && heavyToSpawn == 0 && drones.isEmpty()) {
+        if (state == PLAYING && enemies.waveDone()) {
             state = BETWEEN;
             stateT = 0;
             score += 50 * wave;
@@ -365,111 +344,7 @@ public final class Game {
         recoil = 1f;
     }
 
-    private void spawnDrones(float dt) {
-        if (toSpawn + heavyToSpawn == 0) return;
-        spawnT -= dt;
-        if (spawnT > 0 || drones.size() >= aliveLimit()) return;
-        spawnT = 0.7f;
-        boolean heavy = heavyToSpawn > 0 && (toSpawn == 0 || rnd.nextFloat() < 0.35f);
-        Drone d = new Drone();
-        d.heavy = heavy;
-        d.maxHp = heavy ? 6 + wave / 3 : 2 + wave / 4;
-        d.hp = d.maxHp;
-        // Появляется у края арены, подальше от игрока.
-        for (int tries = 0; tries < 20; tries++) {
-            float ang = rnd.nextFloat() * 6.2832f;
-            d.x = (float) Math.cos(ang) * (ARENA - 2.5f);
-            d.z = (float) Math.sin(ang) * (ARENA - 2.5f);
-            float ddx = d.x - px, ddz = d.z - pz;
-            if (ddx * ddx + ddz * ddz > 144) break;
-        }
-        d.baseY = heavy ? 2.6f : 1.6f + rnd.nextFloat() * 1.2f;
-        d.y = d.baseY;
-        d.phase = rnd.nextFloat() * 6.28f;
-        d.strafe = rnd.nextBoolean() ? 1 : -1;
-        d.strafeT = 2 + rnd.nextFloat() * 2;
-        d.fireT = 1.5f + rnd.nextFloat() * 1.5f;
-        drones.add(d);
-        if (heavy) heavyToSpawn--; else toSpawn--;
-        burst(d.x, d.y, d.z, 14, 0.4f, 0.9f, 1f, 4f);
-    }
-
-    private void updateDrones(float dt, boolean active) {
-        for (int i = 0; i < drones.size(); i++) {
-            Drone d = drones.get(i);
-            d.spin += dt * (d.heavy ? 1.2f : 2.5f);
-            if (d.flash > 0) d.flash -= dt;
-            float dx = px - d.x, dz = pz - d.z;
-            float dist = (float) Math.sqrt(dx * dx + dz * dz) + 1e-4f;
-            float nx = dx / dist, nz = dz / dist;
-            float pref = d.heavy ? 10f : 7f;
-            float speed = d.heavy ? 2.0f : 3.2f;
-            float vx = 0, vz = 0;
-            if (dist > pref + 1) { vx += nx * speed; vz += nz * speed; }
-            else if (dist < pref - 1) { vx -= nx * speed; vz -= nz * speed; }
-            d.strafeT -= dt;
-            if (d.strafeT <= 0) { d.strafe = -d.strafe; d.strafeT = 1.5f + rnd.nextFloat() * 2.5f; }
-            vx += -nz * 1.8f * d.strafe;
-            vz += nx * 1.8f * d.strafe;
-            // Дроны не слипаются друг с другом.
-            for (int j = 0; j < drones.size(); j++) {
-                if (j == i) continue;
-                Drone o = drones.get(j);
-                float ox = d.x - o.x, oz = d.z - o.z, o2 = ox * ox + oz * oz;
-                if (o2 < 4f && o2 > 1e-6f) { float k = (4f - o2) * 0.8f; vx += ox * k; vz += oz * k; }
-            }
-            d.x += vx * dt;
-            d.z += vz * dt;
-            float lim = ARENA - 1.2f;
-            d.x = clamp(d.x, -lim, lim);
-            d.z = clamp(d.z, -lim, lim);
-            d.y = d.baseY + (float) Math.sin(time * 2f + d.phase) * 0.3f;
-            for (int k = 0; k < boxes.size(); k++) {
-                Box b = boxes.get(k);
-                if (d.y > b.h + d.radius()) continue;
-                float r = d.radius();
-                if (d.x > b.x0 - r && d.x < b.x1 + r && d.z > b.z0 - r && d.z < b.z1 + r) {
-                    float l = d.x - (b.x0 - r), rr = (b.x1 + r) - d.x, t = d.z - (b.z0 - r), bt = (b.z1 + r) - d.z;
-                    float m = Math.min(Math.min(l, rr), Math.min(t, bt));
-                    if (m == l) d.x = b.x0 - r; else if (m == rr) d.x = b.x1 + r;
-                    else if (m == t) d.z = b.z0 - r; else d.z = b.z1 + r;
-                }
-            }
-            if (!active) continue;
-            d.fireT -= dt;
-            if (d.fireT <= 0) {
-                d.fireT = d.heavy ? 3.0f : 1.8f + rnd.nextFloat() * 1.4f;
-                if (dist < 26 && canSee(d)) enemyFire(d);
-            }
-        }
-    }
-
-    private boolean canSee(Drone d) {
-        float tx = px - d.x, ty = 1.2f - d.y, tz = pz - d.z;
-        float len = (float) Math.sqrt(tx * tx + ty * ty + tz * tz);
-        if (len < 1e-4f) return true;
-        float w = rayWorld(d.x, d.y, d.z, tx / len, ty / len, tz / len, len);
-        return w >= len - 0.3f;
-    }
-
-    private void enemyFire(Drone d) {
-        float speed = Math.min(9f + wave * 0.4f, 15f);
-        float tx = px - d.x, ty = 1.1f - d.y, tz = pz - d.z;
-        float len = (float) Math.sqrt(tx * tx + ty * ty + tz * tz);
-        int n = d.heavy ? 3 : 1;
-        for (int k = 0; k < n; k++) {
-            float a = (k - (n - 1) / 2f) * 0.22f;
-            float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-            float dx = (tx * ca - tz * sa) / len, dz = (tx * sa + tz * ca) / len, dy = ty / len;
-            Shot s = new Shot();
-            s.x = d.x; s.y = d.y; s.z = d.z;
-            s.dx = dx * speed; s.dy = dy * speed; s.dz = dz * speed;
-            s.life = 4f; s.enemy = true; s.dmg = d.heavy ? 12 : 8;
-            shots.add(s);
-        }
-    }
-
-    private final Drone[] hitBuf = new Drone[1];
+    private final Enemies.Drone[] hitBuf = new Enemies.Drone[1];
 
     private void updateShots(float dt) {
         for (int i = shots.size() - 1; i >= 0; i--) {
@@ -486,7 +361,7 @@ public final class Game {
                     float wall = rayWorld(s.x, s.y, s.z, ux, uy, uz, seg);
                     float td = rayDrone(s.x, s.y, s.z, ux, uy, uz, wall, hitBuf);
                     if (td >= 0 && hitBuf[0] != null) {
-                        hitDrone(hitBuf[0], s);
+                        enemies.hit(hitBuf[0], s.dmg);
                         dead = true;
                     } else if (wall < seg) {
                         burst(s.x + ux * wall, s.y + uy * wall, s.z + uz * wall, 4, 1f, 0.9f, 0.4f, 3f);
@@ -520,22 +395,10 @@ public final class Game {
         return false;
     }
 
-    private void hitDrone(Drone d, Shot s) {
-        d.hp -= s.dmg;
-        d.flash = 0.08f;
-        burst(d.x, d.y, d.z, 5, 1f, 0.95f, 0.6f, 4f);
-        if (d.hp <= 0) {
-            drones.remove(d);
-            kills++;
-            score += d.heavy ? 30 : 10;
-            if (d.heavy) burst(d.x, d.y, d.z, 40, 1f, 0.55f, 0.1f, 9f);
-            else burst(d.x, d.y, d.z, 26, 1f, 0.2f, 0.8f, 7f);
-            if (rnd.nextFloat() < (d.heavy ? 0.6f : 0.15f)) {
-                Pickup p = new Pickup();
-                p.x = d.x; p.z = d.z; p.t = 15f;
-                pickups.add(p);
-            }
-        }
+    void dropPickup(float x, float z) {
+        Pickup p = new Pickup();
+        p.x = x; p.z = z; p.t = 15f;
+        pickups.add(p);
     }
 
     void damagePlayer(int dmg) {
@@ -609,13 +472,6 @@ public final class Game {
     }
 
     // Доступ для тестов.
-    int toSpawnForTest() { return toSpawn + heavyToSpawn; }
-    void clearSpawnsForTest() { toSpawn = 0; heavyToSpawn = 0; }
-    Drone addDroneForTest(float x, float y, float z, boolean heavy) {
-        Drone d = new Drone();
-        d.x = x; d.y = y; d.z = z; d.baseY = y; d.heavy = heavy;
-        d.hp = d.maxHp = heavy ? 6 : 2; d.fireT = 999; d.strafe = 0; d.strafeT = 999;
-        drones.add(d);
-        return d;
-    }
+    void clearSpawnsForTest() { enemies.clear(); }
+
 }

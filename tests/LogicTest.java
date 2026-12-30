@@ -105,8 +105,8 @@ public final class LogicTest {
         for (int seed = 1; seed <= 4; seed++) {
             Game g = new Game(seed); g.tap(); g.thirdPerson = seed % 2 == 0;
             for (int i = 0; i < 60 * 180 && g.state != Game.OVER; i++) {
-                Game.Drone t = null; float bd = 1e9f;
-                for (Game.Drone d : g.drones) {
+                Enemies.Drone t = null; float bd = 1e9f;
+                for (Enemies.Drone d : g.drones) {
                     float q = (d.x - g.px) * (d.x - g.px) + (d.z - g.pz) * (d.z - g.pz);
                     if (q < bd) { bd = q; t = d; }
                 }

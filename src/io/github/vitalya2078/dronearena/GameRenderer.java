@@ -15,6 +15,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final Game game;
     private final Controls controls;
     private final Scene scene = new Scene();
+    private final EnemyRenderer enemies = new EnemyRenderer();
 
     private int worldProg, spriteProg, skyProg;
     private int worldVbo, streamVbo;
@@ -32,6 +33,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         int[] b = new int[2];
         GLES20.glGenBuffers(2, b, 0);
         worldVbo = b[0]; streamVbo = b[1];
+        enemies.init();
+        enemies.setFog(0.62f, 0.36f, 0.42f, 0.0085f); // как в Shaders.WORLD_F
         scene.buildWorld(game);
         upload(worldVbo, scene.world.v, scene.world.size, GLES20.GL_STATIC_DRAW);
         GLES20.glEnable(GLES20.GL_CULL_FACE);
@@ -67,6 +70,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         attribs(Mesh.STRIDE, 3, 3, 3, 2);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, scene.world.vertices());
         draw(scene.actors);
+        enemies.draw(scene.vp, scene.cam, game);
 
         GLES20.glDepthMask(false);
         GLES20.glEnable(GLES20.GL_BLEND);

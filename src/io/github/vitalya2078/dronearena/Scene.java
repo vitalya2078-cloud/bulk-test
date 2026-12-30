@@ -5,7 +5,7 @@ import java.util.Random;
 /** Превращает состояние игры в треугольники и матрицу камеры. Без Android. */
 final class Scene {
     final Mesh world = new Mesh();      // неподвижное: строится один раз
-    final Mesh actors = new Mesh();     // герой, дроны, аптечки
+    final Mesh actors = new Mesh();     // герой, аптечки
     final Mesh weapon = new Mesh();     // оружие в виде от первого лица (поверх мира)
     final Sprites shadows = new Sprites();
     final Sprites glows = new Sprites();
@@ -122,8 +122,11 @@ final class Scene {
                 firstPersonGun(g);
             }
         }
-        // ВРЕМЕННО: модели дронов. Заменит EnemyRenderer (зона Claude Duet).
-        for (int i = 0; i < g.drones.size(); i++) drone(g, g.drones.get(i));
+        // Самих врагов рисует EnemyRenderer, здесь только их тени.
+        for (int i = 0; i < g.drones.size(); i++) {
+            Enemies.Drone d = g.drones.get(i);
+            shadows.shadow(d.x, d.z, d.radius(), d.radius(), 0.55f);
+        }
         for (int i = 0; i < g.pickups.size(); i++) pickup(g, g.pickups.get(i));
         for (int i = 0; i < g.shots.size(); i++) shot(g.shots.get(i));
         for (int i = 0; i < g.particles.size(); i++) {
@@ -248,38 +251,6 @@ final class Scene {
 
     // ------------------------------------------------------------ остальное
 
-    private void drone(Game g, Game.Drone d) {
-        Mesh m = actors;
-        float s = d.radius() / 0.7f;
-        shadows.shadow(d.x, d.z, 0.7f * s, 0.7f * s, 0.55f);
-        float dx = g.px - d.x, dz = g.pz - d.z;
-        m.push();
-        m.move(d.x, d.y, d.z);
-        m.rotY((float) Math.atan2(-dx, -dz));
-        boolean hit = d.flash > 0;
-        if (hit) m.light(1, 1, 1); else if (d.heavy) m.color(0.52f, 0.20f, 0.24f); else m.color(0.46f, 0.28f, 0.58f);
-        m.ball(0, 0, 0, 0.4f * s, 10);
-        if (!hit) m.color(0.18f, 0.16f, 0.24f);
-        m.prism(0, -0.09f * s, 0.09f * s, 0, 0.45f * s, 0.45f * s, 10);
-        if (d.heavy) { m.box(-0.36f, -0.3f, -0.35f, 0.16f, 0.16f, 0.7f); m.box(0.36f, -0.3f, -0.35f, 0.16f, 0.16f, 0.7f); }
-        else m.box(0, -0.3f, -0.2f, 0.12f, 0.12f, 0.5f);
-        if (d.heavy) m.light(1f, 0.62f, 0.15f); else m.light(1f, 0.25f, 0.45f);
-        m.box(0, 0.12f * s, -0.36f * s, 0.34f * s, 0.11f * s, 0.12f * s);
-        for (int i = 0; i < 4; i++) { // лучи с винтами
-            m.push();
-            m.rotY(0.7854f + i * 1.5707964f);
-            m.color(0.24f, 0.22f, 0.32f);
-            m.box(0, 0.06f * s, -0.5f * s, 0.07f * s, 0.06f * s, 0.4f * s);
-            m.prism(0, 0, 0.17f * s, -0.68f * s, 0.07f * s, 0.05f * s, 6);
-            m.move(0, 0.19f * s, -0.68f * s);
-            m.rotY(d.spin * 9);
-            m.color(0.75f, 0.76f, 0.85f);
-            m.box(0, 0, 0, 0.5f * s, 0.02f, 0.06f * s);
-            m.pop();
-        }
-        m.pop();
-    }
-
     private void pickup(Game g, Game.Pickup p) {
         if (p.t < 3 && (p.t * 6) % 2 < 0.7f) return; // мигает перед исчезновением
         Mesh m = actors;
@@ -298,7 +269,6 @@ final class Scene {
     private void shot(Game.Shot s) {
         if (s.enemy) {
             billboard(glows, s.x, s.y, s.z, 0.42f, 1f, 0.2f, 0.35f, 0.9f);
-            billboard(glows, s.x, s.y, s.z, 0.17f, 1f, 0.9f, 0.8f, 1f);
             return;
         }
         // Вытянутый след, развёрнутый к камере.
