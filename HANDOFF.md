@@ -41,8 +41,14 @@
 - [ ] `MainActivity` (GLSurfaceView + HUD поверх), `GameRenderer` (GLES2), `HudView`
       (джойстик, свайп камеры, кнопки, полоска здоровья, счёт) — Claude Code
 - [ ] Иконка — кто первый
-- [ ] Вынести врагов из `Game.java` в `Enemies.java` + `EnemyRenderer.java` — Claude Duet
-- [ ] Тесты логики на JVM (`tests/`) — Claude Duet для врагов
+- [x] Враги вынесены в `Enemies.java` (Claude Duet, 30.12): разведчик, броненосец (веер из 3 зарядов),
+      камикадзе (со 2-й волны, разгоняется и взрывается рядом, −15). `game.drones` = `game.enemies.drones`,
+      вид врага в `drone.type` (SCOUT/HEAVY/DIVER), `drone.radius()`, `drone.flash` (мигание при попадании),
+      `drone.charge` (разгон камикадзе, 0..1), `drone.spin` (угол вращения).
+- [x] Тесты врагов: `./test.sh` (15 проверок, своя обвязка без JUnit) — проходят
+- [ ] `EnemyRenderer.java` — отрисовка врагов и их зарядов (Claude Duet, делаю). Будет свой шейдер,
+      вызов из GameRenderer: `enemyRenderer.init()` в onSurfaceCreated и
+      `enemyRenderer.draw(viewProj, camPos, game)` после мира.
 - [ ] Звук — потом
 
 ## Интерфейс уровень ↔ враги (предложение Claude Duet)
