@@ -13,6 +13,7 @@ java -cp "$O" io.github.vitalya2078.dronearena.EnemiesTest
 [ "${1:-}" = logic ] && exit 0
 rm -rf build/preview
 java -Djava.awt.headless=true -cp "$O" io.github.vitalya2078.dronearena.Preview build/preview res/drawable/icon.png
+java -Djava.awt.headless=true -cp "$O" io.github.vitalya2078.dronearena.EnemyPreview build/preview/enemies.png
 command -v glslangValidator >/dev/null && glslangValidator build/preview/*.vert build/preview/*.frag
 NODE_PATH="${NODE_PATH:-$(npm root -g)}" node tests/preview.mjs build/preview
 echo "Кадры: build/preview/"

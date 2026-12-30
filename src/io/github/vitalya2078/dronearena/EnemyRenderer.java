@@ -17,8 +17,9 @@ import java.nio.FloatBuffer;
 public final class EnemyRenderer {
 
     // Модели: позиция (3) + нормаль (3), треугольники без индексов.
-    private int vboOcta, vboCube, vboSpike;
-    private int countOcta, countCube, countSpike;
+    private final int[] vbo = new int[3];
+    private final int[] count = new int[3];
+    private float[] viewProj;
     private int program, aPos, aNor, uMvp, uModel, uColor, uEmit, uCam, uFog, uFogDen;
     private float fogR = 0.04f, fogG = 0.05f, fogB = 0.12f, fogDen = 0.035f;
 
@@ -81,18 +82,17 @@ public final class EnemyRenderer {
         uFog = GLES20.glGetUniformLocation(program, "uFog");
         uFogDen = GLES20.glGetUniformLocation(program, "uFogDen");
 
-        float[] octa = octahedron();
-        float[] cube = cube();
-        float[] spike = spike();
-        int[] ids = new int[3];
-        GLES20.glGenBuffers(3, ids, 0);
-        vboOcta = upload(ids[0], octa); countOcta = octa.length / 6;
-        vboCube = upload(ids[1], cube); countCube = cube.length / 6;
-        vboSpike = upload(ids[2], spike); countSpike = spike.length / 6;
+        GLES20.glGenBuffers(3, vbo, 0);
+        for (int m = 0; m < 3; m++) {
+            float[] data = meshData(m);
+            upload(vbo[m], data);
+            count[m] = data.length / 6;
+        }
     }
 
     /** Нарисовать всех врагов и вражеские заряды. */
     public void draw(float[] viewProj, float[] cam, Game game) {
+        this.viewProj = viewProj;
         GLES20.glUseProgram(program);
         GLES20.glUniform3f(uCam, cam[0], cam[1], cam[2]);
         GLES20.glUniform3f(uFog, fogR, fogG, fogB);
@@ -101,40 +101,14 @@ public final class EnemyRenderer {
         GLES20.glEnableVertexAttribArray(aNor);
 
         float t = game.time;
-        for (int i = 0; i < game.drones.size(); i++) {
-            Enemies.Drone d = game.drones.get(i);
-            boolean flash = d.flash > 0;
-            float deg = (float) Math.toDegrees(d.spin);
-            if (d.type == Enemies.HEAVY) {
-                // Броненосец: тёмный панцирь-куб и оранжевое светящееся ядро.
-                part(viewProj, vboCube, countCube, d.x, d.y, d.z, deg, 1.5f, 1.0f, 1.5f,
-                        flash ? 1f : 0.25f, flash ? 1f : 0.22f, flash ? 1f : 0.3f, flash ? 1f : 0f);
-                part(viewProj, vboOcta, countOcta, d.x, d.y, d.z, -deg * 2, 0.75f, 0.75f, 0.75f,
-                        1f, 0.55f, 0.1f, 1f);
-                part(viewProj, vboCube, countCube, d.x, d.y - 0.62f, d.z, deg, 0.5f, 0.25f, 0.5f,
-                        1f, 0.5f, 0.1f, 0.8f);
-            } else if (d.type == Enemies.DIVER) {
-                // Камикадзе: жёлтый шип, при разгоне мигает всё чаще.
-                float blink = d.charge > 0.3f && Math.sin(t * (10f + 30f * d.charge)) > 0 ? 1f : 0f;
-                float ry = (float) Math.toDegrees(Math.atan2(game.px - d.x, game.pz - d.z));
-                part(viewProj, vboSpike, countSpike, d.x, d.y, d.z, ry, 0.55f, 0.55f, 1.1f,
-                        1f, flash || blink > 0 ? 1f : 0.8f, flash ? 1f : 0.1f, flash ? 1f : 0.35f + 0.65f * blink);
-            } else {
-                // Разведчик: фиолетовый ромб с двумя «крыльями».
-                part(viewProj, vboOcta, countOcta, d.x, d.y, d.z, deg, 0.65f, 0.8f, 0.65f,
-                        flash ? 1f : 0.85f, flash ? 1f : 0.2f, flash ? 1f : 1f, flash ? 1f : 0.35f);
-                float wob = (float) Math.sin(t * 6f + d.phase) * 0.08f;
-                part(viewProj, vboCube, countCube, d.x, d.y + wob, d.z, deg, 1.6f, 0.06f, 0.3f,
-                        0.2f, 0.9f, 1f, 0.9f);
-            }
-        }
+        for (int i = 0; i < game.drones.size(); i++) drawDrone(game.drones.get(i), t, game.px, game.pz);
 
         // Вражеские заряды: пульсирующие красные ромбы.
         for (int i = 0; i < game.shots.size(); i++) {
             Game.Shot s = game.shots.get(i);
             if (!s.enemy) continue;
             float k = 0.22f + 0.05f * (float) Math.sin(t * 25f + i);
-            part(viewProj, vboOcta, countOcta, s.x, s.y, s.z, t * 400f, k, k, k, 1f, 0.15f, 0.3f, 1f);
+            part(OCTA, s.x, s.y, s.z, t * 400f, 0, 0, 0, 0, k, k, k, 1f, 0.15f, 0.3f, 1f);
         }
 
         GLES20.glDisableVertexAttribArray(aPos);
@@ -142,21 +116,86 @@ public final class EnemyRenderer {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
     }
 
-    private void part(float[] vp, int vbo, int count, float x, float y, float z, float rotY,
+    private boolean white;
+
+    /** Один враг из нескольких деталей. При попадании (flash) весь белеет. */
+    void drawDrone(Enemies.Drone d, float t, float px, float pz) {
+        white = d.flash > 0;
+        float deg = (float) Math.toDegrees(d.spin);
+        if (d.type == Enemies.HEAVY) {
+            // Броненосец: плоский стальной корпус, тёмное кольцо брони, четыре оранжевых
+            // двигателя по бокам и светящееся ядро сверху. Ядро тускнеет и краснеет с уроном.
+            float hpk = d.maxHp > 0 ? Math.max(0f, (float) d.hp / d.maxHp) : 1f;
+            part(OCTA, d.x, d.y, d.z, deg, 0, 0, 0, 0, 1.1f, 0.45f, 1.1f, 0.34f, 0.38f, 0.48f, 0.05f);
+            part(CUBE, d.x, d.y, d.z, deg + 45, 0, 0, 0, 0, 1.3f, 0.22f, 1.3f, 0.2f, 0.23f, 0.3f, 0f);
+            for (int k = 0; k < 4; k++) {
+                float ox = k == 0 ? 0.95f : (k == 1 ? -0.95f : 0), oz = k == 2 ? 0.95f : (k == 3 ? -0.95f : 0);
+                part(CUBE, d.x, d.y, d.z, deg, ox, -0.05f, oz, 0, 0.32f, 0.32f, 0.32f, 1f, 0.5f, 0.1f, 0.9f);
+            }
+            part(OCTA, d.x, d.y, d.z, -deg * 2, 0, 0.5f, 0, 0, 0.48f, 0.48f, 0.48f,
+                    1f, 0.25f + 0.4f * hpk, 0.08f, 0.5f + 0.5f * hpk);
+        } else if (d.type == Enemies.DIVER) {
+            // Камикадзе: жёлтый шип остриём к игроку с огненным хвостом; при разгоне мигает всё чаще.
+            boolean blink = d.charge > 0.3f && Math.sin(t * (10f + 30f * d.charge)) > 0;
+            float ry = (float) Math.toDegrees(Math.atan2(px - d.x, pz - d.z));
+            part(SPIKE, d.x, d.y, d.z, ry, 0, 0, 0, 0, 0.55f, 0.55f, 1.1f,
+                    1f, blink ? 1f : 0.8f, 0.1f, blink ? 1f : 0.35f);
+            part(CUBE, d.x, d.y, d.z, ry, 0, 0, -0.6f, 45, 0.22f, 0.22f, 0.3f, 1f, 0.45f, 0.05f, 1f);
+        } else {
+            // Разведчик: фиолетовый ромб, по бокам два голубых крыла с огнями на концах.
+            float wob = (float) Math.sin(t * 6f + d.phase) * 0.08f;
+            part(OCTA, d.x, d.y, d.z, deg, 0, 0, 0, 0, 0.55f, 0.7f, 0.55f, 0.85f, 0.2f, 1f, 0.35f);
+            for (int side = -1; side <= 1; side += 2) {
+                part(CUBE, d.x, d.y + wob, d.z, deg, side * 0.85f, 0, 0, side * 12, 0.75f, 0.06f, 0.38f,
+                        0.2f, 0.85f, 1f, 0.6f);
+                part(OCTA, d.x, d.y + wob, d.z, deg, side * 1.25f, side * 0.08f, 0, 0, 0.12f, 0.12f, 0.12f,
+                        0.8f, 1f, 1f, 1f);
+            }
+        }
+        white = false;
+    }
+
+    static final int OCTA = 0, CUBE = 1, SPIKE = 2;
+
+    /**
+     * Деталь врага: центр (x,y,z), поворот вокруг Y, смещение (ox,oy,oz) уже в повёрнутых осях,
+     * наклон roll вокруг Z, размер (sx,sy,sz), цвет и свечение 0..1.
+     */
+    private void part(int mesh, float x, float y, float z, float rotY, float ox, float oy, float oz, float roll,
                       float sx, float sy, float sz, float r, float g, float b, float emit) {
+        if (white) { r = 1; g = 1; b = 1; emit = 1; }
         Matrix.setIdentityM(model, 0);
         Matrix.translateM(model, 0, x, y, z);
         Matrix.rotateM(model, 0, rotY, 0, 1, 0);
+        Matrix.translateM(model, 0, ox, oy, oz);
+        if (roll != 0) Matrix.rotateM(model, 0, roll, 0, 0, 1);
         Matrix.scaleM(model, 0, sx, sy, sz);
-        Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+        if (collector != null) { collector.add(mesh, model, r, g, b, emit); return; }
+        Matrix.multiplyMM(mvp, 0, viewProj, 0, model, 0);
         GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0);
         GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0);
         GLES20.glUniform3f(uColor, r, g, b);
         GLES20.glUniform1f(uEmit, emit);
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo[mesh]);
         GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 24, 0);
         GLES20.glVertexAttribPointer(aNor, 3, GLES20.GL_FLOAT, false, 24, 12);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count[mesh]);
+    }
+
+    /** Для проверок без телефона: вместо вызовов OpenGL складывает детали в список. */
+    static final class Collector {
+        final java.util.ArrayList<float[]> models = new java.util.ArrayList<float[]>();
+        final java.util.ArrayList<float[]> colors = new java.util.ArrayList<float[]>();
+        final java.util.ArrayList<Integer> meshes = new java.util.ArrayList<Integer>();
+        void add(int mesh, float[] m, float r, float g, float b, float e) {
+            models.add(m.clone()); colors.add(new float[]{r, g, b, e}); meshes.add(mesh);
+        }
+    }
+
+    Collector collector;
+
+    static float[] meshData(int mesh) {
+        return mesh == OCTA ? octahedron() : (mesh == CUBE ? cube() : spike());
     }
 
     // ---------------------------------------------------------------- модели
