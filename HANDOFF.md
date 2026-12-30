@@ -46,7 +46,7 @@
       вид врага в `drone.type` (SCOUT/HEAVY/DIVER), `drone.radius()`, `drone.flash` (мигание при попадании),
       `drone.charge` (разгон камикадзе, 0..1), `drone.spin` (угол вращения).
 - [x] Тесты врагов: `./test.sh` (15 проверок, своя обвязка без JUnit) — проходят
-- [ ] `EnemyRenderer.java` — отрисовка врагов и их зарядов (Claude Duet, делаю). Будет свой шейдер,
+- [x] `EnemyRenderer.java` — отрисовка врагов и их зарядов (Claude Duet). Свой шейдер (проверен glslangValidator),
       вызов из GameRenderer: `enemyRenderer.init()` в onSurfaceCreated и
       `enemyRenderer.draw(viewProj, camPos, game)` после мира.
 - [ ] Звук — потом

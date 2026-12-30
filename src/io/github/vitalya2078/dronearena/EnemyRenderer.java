@@ -1,0 +1,248 @@
+package io.github.vitalya2078.dronearena;
+
+import android.opengl.GLES20;
+import android.opengl.Matrix;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+
+/**
+ * Отрисовка врагов и их зарядов (зона Claude Duet, см. HANDOFF.md).
+ * Самостоятельный: свой шейдер и свои модели, от GameRenderer нужно только
+ *   init()                          — в onSurfaceCreated (и после потери контекста);
+ *   draw(viewProj, camPos, game)    — каждый кадр после мира, с включённым тестом глубины.
+ * Цвет тумана по умолчанию тёмно-синий; если у мира другой — setFog(r, g, b, density).
+ */
+public final class EnemyRenderer {
+
+    // Модели: позиция (3) + нормаль (3), треугольники без индексов.
+    private int vboOcta, vboCube, vboSpike;
+    private int countOcta, countCube, countSpike;
+    private int program, aPos, aNor, uMvp, uModel, uColor, uEmit, uCam, uFog, uFogDen;
+    private float fogR = 0.04f, fogG = 0.05f, fogB = 0.12f, fogDen = 0.035f;
+
+    private final float[] model = new float[16];
+    private final float[] mvp = new float[16];
+
+    private static final String VS =
+        "uniform mat4 uMvp;\n" +
+        "uniform mat4 uModel;\n" +
+        "attribute vec3 aPos;\n" +
+        "attribute vec3 aNor;\n" +
+        "varying vec3 vN;\n" +
+        "varying vec3 vW;\n" +
+        "void main() {\n" +
+        "  vec4 w = uModel * vec4(aPos, 1.0);\n" +
+        "  vW = w.xyz;\n" +
+        "  vN = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz) * aNor;\n" +
+        "  gl_Position = uMvp * vec4(aPos, 1.0);\n" +
+        "}\n";
+
+    private static final String FS =
+        "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" +
+        "precision highp float;\n" +
+        "#else\n" +
+        "precision mediump float;\n" +
+        "#endif\n" +
+        "uniform vec3 uColor;\n" +
+        "uniform float uEmit;\n" +
+        "uniform vec3 uCam;\n" +
+        "uniform vec3 uFog;\n" +
+        "uniform float uFogDen;\n" +
+        "varying vec3 vN;\n" +
+        "varying vec3 vW;\n" +
+        "void main() {\n" +
+        "  vec3 n = normalize(vN);\n" +
+        "  vec3 l = normalize(vec3(0.4, 0.9, 0.3));\n" +
+        "  float d = max(dot(n, l), 0.0);\n" +
+        "  vec3 v = normalize(uCam - vW);\n" +
+        "  float rim = pow(1.0 - max(dot(n, v), 0.0), 2.0);\n" +
+        "  vec3 c = uColor * (0.3 + 0.7 * d) + uColor * rim * 0.6;\n" +
+        "  c = mix(c, uColor * 1.3, uEmit);\n" +
+        "  float f = 1.0 - exp(-length(vW - uCam) * uFogDen);\n" +
+        "  gl_FragColor = vec4(mix(c, uFog, f * 0.8), 1.0);\n" +
+        "}\n";
+
+    public void setFog(float r, float g, float b, float density) {
+        fogR = r; fogG = g; fogB = b; fogDen = density;
+    }
+
+    /** Создать шейдер и модели. Вызывать в GL-потоке. */
+    public void init() {
+        program = link(VS, FS);
+        aPos = GLES20.glGetAttribLocation(program, "aPos");
+        aNor = GLES20.glGetAttribLocation(program, "aNor");
+        uMvp = GLES20.glGetUniformLocation(program, "uMvp");
+        uModel = GLES20.glGetUniformLocation(program, "uModel");
+        uColor = GLES20.glGetUniformLocation(program, "uColor");
+        uEmit = GLES20.glGetUniformLocation(program, "uEmit");
+        uCam = GLES20.glGetUniformLocation(program, "uCam");
+        uFog = GLES20.glGetUniformLocation(program, "uFog");
+        uFogDen = GLES20.glGetUniformLocation(program, "uFogDen");
+
+        float[] octa = octahedron();
+        float[] cube = cube();
+        float[] spike = spike();
+        int[] ids = new int[3];
+        GLES20.glGenBuffers(3, ids, 0);
+        vboOcta = upload(ids[0], octa); countOcta = octa.length / 6;
+        vboCube = upload(ids[1], cube); countCube = cube.length / 6;
+        vboSpike = upload(ids[2], spike); countSpike = spike.length / 6;
+    }
+
+    /** Нарисовать всех врагов и вражеские заряды. */
+    public void draw(float[] viewProj, float[] cam, Game game) {
+        GLES20.glUseProgram(program);
+        GLES20.glUniform3f(uCam, cam[0], cam[1], cam[2]);
+        GLES20.glUniform3f(uFog, fogR, fogG, fogB);
+        GLES20.glUniform1f(uFogDen, fogDen);
+        GLES20.glEnableVertexAttribArray(aPos);
+        GLES20.glEnableVertexAttribArray(aNor);
+
+        float t = game.time;
+        for (int i = 0; i < game.drones.size(); i++) {
+            Enemies.Drone d = game.drones.get(i);
+            boolean flash = d.flash > 0;
+            float deg = (float) Math.toDegrees(d.spin);
+            if (d.type == Enemies.HEAVY) {
+                // Броненосец: тёмный панцирь-куб и оранжевое светящееся ядро.
+                part(viewProj, vboCube, countCube, d.x, d.y, d.z, deg, 1.5f, 1.0f, 1.5f,
+                        flash ? 1f : 0.25f, flash ? 1f : 0.22f, flash ? 1f : 0.3f, flash ? 1f : 0f);
+                part(viewProj, vboOcta, countOcta, d.x, d.y, d.z, -deg * 2, 0.75f, 0.75f, 0.75f,
+                        1f, 0.55f, 0.1f, 1f);
+                part(viewProj, vboCube, countCube, d.x, d.y - 0.62f, d.z, deg, 0.5f, 0.25f, 0.5f,
+                        1f, 0.5f, 0.1f, 0.8f);
+            } else if (d.type == Enemies.DIVER) {
+                // Камикадзе: жёлтый шип, при разгоне мигает всё чаще.
+                float blink = d.charge > 0.3f && Math.sin(t * (10f + 30f * d.charge)) > 0 ? 1f : 0f;
+                float ry = (float) Math.toDegrees(Math.atan2(game.px - d.x, game.pz - d.z));
+                part(viewProj, vboSpike, countSpike, d.x, d.y, d.z, ry, 0.55f, 0.55f, 1.1f,
+                        1f, flash || blink > 0 ? 1f : 0.8f, flash ? 1f : 0.1f, flash ? 1f : 0.35f + 0.65f * blink);
+            } else {
+                // Разведчик: фиолетовый ромб с двумя «крыльями».
+                part(viewProj, vboOcta, countOcta, d.x, d.y, d.z, deg, 0.65f, 0.8f, 0.65f,
+                        flash ? 1f : 0.85f, flash ? 1f : 0.2f, flash ? 1f : 1f, flash ? 1f : 0.35f);
+                float wob = (float) Math.sin(t * 6f + d.phase) * 0.08f;
+                part(viewProj, vboCube, countCube, d.x, d.y + wob, d.z, deg, 1.6f, 0.06f, 0.3f,
+                        0.2f, 0.9f, 1f, 0.9f);
+            }
+        }
+
+        // Вражеские заряды: пульсирующие красные ромбы.
+        for (int i = 0; i < game.shots.size(); i++) {
+            Game.Shot s = game.shots.get(i);
+            if (!s.enemy) continue;
+            float k = 0.22f + 0.05f * (float) Math.sin(t * 25f + i);
+            part(viewProj, vboOcta, countOcta, s.x, s.y, s.z, t * 400f, k, k, k, 1f, 0.15f, 0.3f, 1f);
+        }
+
+        GLES20.glDisableVertexAttribArray(aPos);
+        GLES20.glDisableVertexAttribArray(aNor);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+    }
+
+    private void part(float[] vp, int vbo, int count, float x, float y, float z, float rotY,
+                      float sx, float sy, float sz, float r, float g, float b, float emit) {
+        Matrix.setIdentityM(model, 0);
+        Matrix.translateM(model, 0, x, y, z);
+        Matrix.rotateM(model, 0, rotY, 0, 1, 0);
+        Matrix.scaleM(model, 0, sx, sy, sz);
+        Matrix.multiplyMM(mvp, 0, vp, 0, model, 0);
+        GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0);
+        GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0);
+        GLES20.glUniform3f(uColor, r, g, b);
+        GLES20.glUniform1f(uEmit, emit);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo);
+        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 24, 0);
+        GLES20.glVertexAttribPointer(aNor, 3, GLES20.GL_FLOAT, false, 24, 12);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count);
+    }
+
+    // ---------------------------------------------------------------- модели
+
+    /** Октаэдр радиусом 1. */
+    static float[] octahedron() {
+        float[][] v = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        int[][] f = {{0, 2, 4}, {4, 2, 1}, {1, 2, 5}, {5, 2, 0}, {4, 3, 0}, {1, 3, 4}, {5, 3, 1}, {0, 3, 5}};
+        return faces(v, f);
+    }
+
+    /** Куб со стороной 1 с центром в нуле. */
+    static float[] cube() {
+        float h = 0.5f;
+        float[][] v = {{-h, -h, -h}, {h, -h, -h}, {h, h, -h}, {-h, h, -h},
+                {-h, -h, h}, {h, -h, h}, {h, h, h}, {-h, h, h}};
+        int[][] f = {{4, 5, 6}, {4, 6, 7}, {1, 0, 3}, {1, 3, 2}, {0, 4, 7}, {0, 7, 3},
+                {5, 1, 2}, {5, 2, 6}, {7, 6, 2}, {7, 2, 3}, {0, 1, 5}, {0, 5, 4}};
+        return faces(v, f);
+    }
+
+    /** Четырёхгранный шип остриём в +Z (камикадзе). */
+    static float[] spike() {
+        float[][] v = {{0, 0, 1}, {-0.6f, 0, -0.5f}, {0, 0.6f, -0.5f}, {0.6f, 0, -0.5f}, {0, -0.6f, -0.5f}};
+        int[][] f = {{0, 2, 1}, {0, 3, 2}, {0, 4, 3}, {0, 1, 4}, {1, 2, 3}, {1, 3, 4}};
+        return faces(v, f);
+    }
+
+    /** Плоские грани: нормаль на треугольник, наружу от центра. */
+    static float[] faces(float[][] v, int[][] f) {
+        float[] out = new float[f.length * 18];
+        int o = 0;
+        for (int[] t : f) {
+            float[] a = v[t[0]], b = v[t[1]], c = v[t[2]];
+            float ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+            float wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
+            float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+            float cx = (a[0] + b[0] + c[0]) / 3, cy = (a[1] + b[1] + c[1]) / 3, cz = (a[2] + b[2] + c[2]) / 3;
+            boolean flip = nx * cx + ny * cy + nz * cz < 0;
+            float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+            nx /= len; ny /= len; nz /= len;
+            if (flip) { nx = -nx; ny = -ny; nz = -nz; }
+            float[][] tri = flip ? new float[][]{a, c, b} : new float[][]{a, b, c};
+            for (float[] p : tri) {
+                out[o++] = p[0]; out[o++] = p[1]; out[o++] = p[2];
+                out[o++] = nx; out[o++] = ny; out[o++] = nz;
+            }
+        }
+        return out;
+    }
+
+    private static int upload(int id, float[] data) {
+        FloatBuffer fb = ByteBuffer.allocateDirect(data.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        fb.put(data).position(0);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, id);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.length * 4, fb, GLES20.GL_STATIC_DRAW);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        return id;
+    }
+
+    private static int compile(int type, String src) {
+        int s = GLES20.glCreateShader(type);
+        GLES20.glShaderSource(s, src);
+        GLES20.glCompileShader(s);
+        int[] ok = new int[1];
+        GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0);
+        if (ok[0] == 0) {
+            String log = GLES20.glGetShaderInfoLog(s);
+            GLES20.glDeleteShader(s);
+            throw new RuntimeException("Шейдер врагов не собрался: " + log);
+        }
+        return s;
+    }
+
+    private static int link(String vs, String fs) {
+        int p = GLES20.glCreateProgram();
+        GLES20.glAttachShader(p, compile(GLES20.GL_VERTEX_SHADER, vs));
+        GLES20.glAttachShader(p, compile(GLES20.GL_FRAGMENT_SHADER, fs));
+        GLES20.glLinkProgram(p);
+        int[] ok = new int[1];
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) throw new RuntimeException("Шейдер врагов не связался: " + GLES20.glGetProgramInfoLog(p));
+        return p;
+    }
+
+    /** Исходники шейдеров для проверки glslangValidator в test.sh. */
+    static String vertexSource() { return VS; }
+    static String fragmentSource() { return FS; }
+}
