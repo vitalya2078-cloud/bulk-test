@@ -132,7 +132,7 @@ public final class Game {
     }
 
     public int aliveLimit() { return Math.min(6 + wave / 2, 12); }
-    public int remaining() { return toSpawn + drones.size(); }
+    public int remaining() { return toSpawn + heavyToSpawn + drones.size(); }
 
     // ---------------------------------------------------------------- камера
 

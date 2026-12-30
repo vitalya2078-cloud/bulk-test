@@ -1,0 +1,158 @@
+package io.github.vitalya2078.dronearena;
+
+import android.opengl.GLES20;
+import android.opengl.GLSurfaceView;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+/** Отдаёт Scene видеокарте. Шаг игры тоже делается здесь, в потоке отрисовки. */
+final class GameRenderer implements GLSurfaceView.Renderer {
+    private final Game game;
+    private final Controls controls;
+    private final Scene scene = new Scene();
+
+    private int worldProg, spriteProg, skyProg;
+    private int worldVbo, streamVbo;
+    private FloatBuffer buf = alloc(1 << 16);
+    private float aspect = 1;
+    private long last;
+
+    GameRenderer(Game game, Controls controls) { this.game = game; this.controls = controls; }
+
+    @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+        // Контекст мог быть потерян: создаём всё заново.
+        worldProg = program(Shaders.WORLD_V, Shaders.WORLD_F, "aPos", "aNor", "aCol", "aMat");
+        spriteProg = program(Shaders.SPRITE_V, Shaders.SPRITE_F, "aPos", "aUv", "aCol");
+        skyProg = program(Shaders.SKY_V, Shaders.SKY_F, "aPos", "aDir");
+        int[] b = new int[2];
+        GLES20.glGenBuffers(2, b, 0);
+        worldVbo = b[0]; streamVbo = b[1];
+        scene.buildWorld(game);
+        upload(worldVbo, scene.world.v, scene.world.size, GLES20.GL_STATIC_DRAW);
+        GLES20.glEnable(GLES20.GL_CULL_FACE);
+        last = 0;
+    }
+
+    @Override public void onSurfaceChanged(GL10 gl, int w, int h) {
+        GLES20.glViewport(0, 0, w, h);
+        aspect = (float) w / Math.max(1, h);
+    }
+
+    @Override public void onDrawFrame(GL10 gl) {
+        long now = System.nanoTime();
+        float dt = last == 0 ? 1 / 60f : (now - last) / 1e9f;
+        last = now;
+        controls.step(game, dt);
+        scene.frame(game, aspect);
+
+        GLES20.glDepthMask(true);
+        GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT | GLES20.GL_COLOR_BUFFER_BIT);
+        GLES20.glDisable(GLES20.GL_BLEND);
+
+        // Небо закрывает весь экран.
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        GLES20.glUseProgram(skyProg);
+        upload(streamVbo, scene.sky, scene.sky.length, GLES20.GL_STREAM_DRAW);
+        attribs(5, 2, 3);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+
+        useWorld();
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, worldVbo);
+        attribs(Mesh.STRIDE, 3, 3, 3, 2);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, scene.world.vertices());
+        draw(scene.actors);
+
+        GLES20.glDepthMask(false);
+        GLES20.glEnable(GLES20.GL_BLEND);
+        draw(scene.shadows, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        draw(scene.glows, GLES20.GL_ONE);
+
+        if (scene.weapon.size > 0) { // оружие не должно тонуть в стенах
+            GLES20.glDepthMask(true);
+            GLES20.glDisable(GLES20.GL_BLEND);
+            GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT);
+            useWorld();
+            draw(scene.weapon);
+            GLES20.glEnable(GLES20.GL_BLEND);
+            draw(scene.weaponGlows, GLES20.GL_ONE);
+        }
+    }
+
+    private void useWorld() {
+        GLES20.glUseProgram(worldProg);
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(worldProg, "uVP"), 1, false, scene.vp, 0);
+        GLES20.glUniform3fv(GLES20.glGetUniformLocation(worldProg, "uCam"), 1, scene.cam, 0);
+    }
+
+    private void draw(Mesh m) {
+        if (m.size == 0) return;
+        upload(streamVbo, m.v, m.size, GLES20.GL_STREAM_DRAW);
+        attribs(Mesh.STRIDE, 3, 3, 3, 2);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, m.vertices());
+    }
+
+    private void draw(Sprites s, int dstBlend) {
+        if (s.size == 0) return;
+        GLES20.glDisable(GLES20.GL_CULL_FACE);
+        GLES20.glUseProgram(spriteProg);
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(spriteProg, "uVP"), 1, false, scene.vp, 0);
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, dstBlend);
+        upload(streamVbo, s.v, s.size, GLES20.GL_STREAM_DRAW);
+        attribs(Sprites.STRIDE, 3, 2, 4);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, s.vertices());
+        GLES20.glEnable(GLES20.GL_CULL_FACE);
+    }
+
+    /** Раскладка вершины: размеры атрибутов подряд, номера 0, 1, 2... */
+    private static void attribs(int stride, int... sizes) {
+        int off = 0;
+        for (int i = 0; i < 4; i++) {
+            if (i < sizes.length) {
+                GLES20.glEnableVertexAttribArray(i);
+                GLES20.glVertexAttribPointer(i, sizes[i], GLES20.GL_FLOAT, false, stride * 4, off * 4);
+                off += sizes[i];
+            } else GLES20.glDisableVertexAttribArray(i);
+        }
+    }
+
+    private void upload(int vbo, float[] data, int n, int usage) {
+        if (buf.capacity() < n) buf = alloc(Math.max(n, buf.capacity() * 2));
+        buf.clear();
+        buf.put(data, 0, n);
+        buf.flip();
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, n * 4, buf, usage);
+    }
+
+    private static FloatBuffer alloc(int floats) {
+        return ByteBuffer.allocateDirect(floats * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    }
+
+    private static int program(String vs, String fs, String... attrs) {
+        int p = GLES20.glCreateProgram();
+        GLES20.glAttachShader(p, shader(GLES20.GL_VERTEX_SHADER, vs));
+        GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, fs));
+        for (int i = 0; i < attrs.length; i++) GLES20.glBindAttribLocation(p, i, attrs[i]);
+        GLES20.glLinkProgram(p);
+        int[] ok = new int[1];
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0);
+        if (ok[0] == 0) throw new RuntimeException("link: " + GLES20.glGetProgramInfoLog(p));
+        return p;
+    }
+
+    private static int shader(int type, String src) {
+        int s = GLES20.glCreateShader(type);
+        GLES20.glShaderSource(s, src);
+        GLES20.glCompileShader(s);
+        int[] ok = new int[1];
+        GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0);
+        if (ok[0] == 0) throw new RuntimeException("shader: " + GLES20.glGetShaderInfoLog(s));
+        return s;
+    }
+}
