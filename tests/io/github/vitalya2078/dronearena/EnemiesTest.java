@@ -26,9 +26,12 @@ public final class EnemiesTest {
         // Волны: состав растёт, камикадзе со 2-й волны, броненосцы с 3-й.
         Game g = new Game(1);
         g.start();
-        check(g.wave == 1 && g.remaining() == 5, "волна 1: пять разведчиков");
+        check(g.wave == 1 && g.remaining() == 5, "волна 1: три солдата и два разведчика");
+        int soldiers = 0;
+        for (Enemies.Drone e : g.drones) if (e.soldier()) soldiers++;
+        check(soldiers == 3, "солдаты выходят на маршруты сразу");
         g.enemies.startWave(3);
-        check(g.enemies.toSpawn() == 9 + 1 + 2, "волна 3: 9 разведчиков, 1 броненосец, 2 камикадзе");
+        check(g.enemies.toSpawn() == 4 + 1 + 2, "волна 3: 4 разведчика, 1 броненосец, 2 камикадзе");
 
         // Спавн: враги появляются у края и не ближе 12 к игроку.
         g = new Game(2);
@@ -110,6 +113,54 @@ public final class EnemiesTest {
         check(g.state == Game.BETWEEN, "после зачистки пауза между волнами");
         step(g, Game.BETWEEN_TIME + 0.2f, false);
         check(g.state == Game.PLAYING && g.wave == 2, "дальше волна 2");
+
+        // Солдат спиной к игроку не замечает его и не стреляет.
+        g = playing();
+        g.px = 0; g.pz = 0;
+        Enemies.Drone so = g.enemies.addSoldier(new float[]{0, -12}, 0);
+        so.yaw = 0; // смотрит в -Z, игрок у него за спиной
+        g.enemies.addForTest(-18, 2f, -18, Enemies.SCOUT);
+        step(g, 5f, false);
+        int enemyShots = 0;
+        for (Game.Shot sh : g.shots) if (sh.enemy) enemyShots++;
+        check(so.mode == Enemies.PATROL && g.hp == Game.MAX_HP && enemyShots == 0, "солдат не стреляет, пока не увидел");
+
+        // Солдат лицом к игроку на открытом месте замечает его и стреляет.
+        g = playing();
+        g.px = 0; g.pz = 0;
+        so = g.enemies.addSoldier(new float[]{0, -10}, 0);
+        so.yaw = (float) Math.PI; // смотрит в +Z, на игрока
+        float seenAt = -1;
+        for (int i = 0; i < 60 * 6; i++) {
+            g.update(1 / 60f, 0, 0, 0, 0, false);
+            if (seenAt < 0 && so.mode == Enemies.ALERT) seenAt = i / 60f;
+        }
+        check(seenAt > 0.2f && seenAt < 2f, "солдат замечает игрока не мгновенно, но быстро: " + seenAt);
+        check(g.hp < Game.MAX_HP, "заметив, солдат стреляет и попадает");
+
+        // Колонна закрывает игрока: солдат смотрит прямо на него, но не видит.
+        g = playing();
+        g.px = 8; g.pz = -5.5f;
+        so = g.enemies.addSoldier(new float[]{8, -11}, 0);
+        so.yaw = (float) Math.PI; // смотрит в +Z
+        step(g, 4f, false);
+        check(so.mode != Enemies.ALERT && g.hp == Game.MAX_HP, "за колонной игрока не видно");
+
+        // Выстрел рядом слышно: солдат настораживается и поворачивается.
+        g = playing();
+        g.px = 0; g.pz = 0; g.yaw = (float) Math.PI; // игрок смотрит в +Z, стреляет в сторону
+        so = g.enemies.addSoldier(new float[]{0, -9}, 0);
+        so.yaw = 0;
+        g.update(1 / 60f, 0, 0, 0, 0, true);
+        check(so.mode == Enemies.SUSPICIOUS, "солдат слышит выстрел рядом");
+        step(g, 2f, false);
+        check(Math.abs(Math.sin(so.yaw)) < 0.3 && Math.cos(so.yaw) < 0, "и поворачивается на звук");
+
+        // Раненый солдат сразу поднимает тревогу.
+        g = playing();
+        so = g.enemies.addSoldier(new float[]{15, 15}, 0);
+        g.enemies.hit(so, 1);
+        check(so.mode == Enemies.ALERT, "попадание поднимает тревогу");
 
         // Долгий прогон без исключений.
         g = new Game(7);

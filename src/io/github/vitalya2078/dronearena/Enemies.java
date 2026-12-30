@@ -16,6 +16,15 @@ public final class Enemies {
     public static final int SCOUT = 0;   // разведчик: быстрый, 2 жизни, одиночный выстрел
     public static final int HEAVY = 1;   // броненосец: медленный, крепкий, веер из трёх зарядов
     public static final int DIVER = 2;   // камикадзе: летит прямо на игрока и взрывается рядом
+    public static final int SOLDIER = 3; // солдат: ходит по маршруту, стреляет, только когда заметил игрока
+
+    /** Состояния солдата. */
+    public static final int PATROL = 0, SUSPICIOUS = 1, ALERT = 2, SEARCH = 3;
+
+    /** Обзор солдата: дальность, половина угла конуса, ближе этого замечает даже спиной. */
+    public static final float VIEW_RANGE = 22f, VIEW_HALF_ANGLE = 0.96f, VIEW_NEAR = 2.5f;
+    /** Как далеко солдаты слышат выстрел игрока. */
+    public static final float HEAR_RANGE = 14f;
 
     public static final class Drone {
         public int type;
@@ -23,9 +32,15 @@ public final class Enemies {
         public int hp, maxHp;
         /** Камикадзе: 0..1, насколько разогнался перед ударом (для мигания). */
         public float charge;
+        // Солдат: куда смотрит (как yaw игрока), состояние, насколько заметил игрока (0..1),
+        // где видел его последний раз, маршрут (x0,z0,x1,z1,...), шаг анимации ходьбы.
+        public float yaw, aware, lastX, lastZ, modeT, walk, reactT;
+        public int mode, routeIdx, burst;
+        public float[] route;
         public boolean heavy() { return type == HEAVY; }
-        public float radius() { return type == HEAVY ? 1.0f : (type == DIVER ? 0.55f : 0.7f); }
-        public int scoreValue() { return type == HEAVY ? 30 : (type == DIVER ? 15 : 10); }
+        public boolean soldier() { return type == SOLDIER; }
+        public float radius() { return type == HEAVY ? 1.0f : (type == DIVER ? 0.55f : (type == SOLDIER ? 0.75f : 0.7f)); }
+        public int scoreValue() { return type == HEAVY ? 30 : (type == DIVER ? 15 : (type == SOLDIER ? 20 : 10)); }
     }
 
     public final ArrayList<Drone> drones = new ArrayList<>();
@@ -35,16 +50,39 @@ public final class Enemies {
     private int toSpawnScout, toSpawnHeavy, toSpawnDiver;
     private float spawnT;
 
+    /**
+     * Маршруты патруля: у каждого массива пары x,z, солдат обходит их по кругу.
+     * Уровень может задать свои через setRoutes(); пока не задал — обход арены по двум кольцам.
+     */
+    private final ArrayList<float[]> routes = new ArrayList<>();
+
+    public void setRoutes(java.util.List<float[]> r) {
+        routes.clear();
+        routes.addAll(r);
+    }
+
+    private void defaultRoutes() {
+        float a = 18.5f, b = 10.5f;
+        routes.add(new float[]{-a, -a, a, -a, a, a, -a, a});
+        routes.add(new float[]{a, a, -a, a, -a, -a, a, -a});
+        routes.add(new float[]{-b, -b, -b, b, b, b, b, -b});
+        routes.add(new float[]{b, b, b, -b, -b, -b, -b, b});
+    }
+
     Enemies(Game game, long seed) {
         g = game;
         rnd = new Random(seed);
+        defaultRoutes();
     }
 
     // ---------------------------------------------------------------- волны
 
     /** Состав волны n: больше врагов, с 3-й волны броненосцы, с 2-й камикадзе. */
     void startWave(int wave) {
-        toSpawnScout = Math.min(3 + 2 * wave, 22);
+        // Солдаты выходят на маршруты сразу, дроны прилетают по одному.
+        int soldiers = Math.min(2 + wave, 8);
+        for (int i = 0; i < soldiers; i++) addSoldier(routes.get(i % routes.size()), i);
+        toSpawnScout = Math.min(1 + wave, 12);
         toSpawnHeavy = wave >= 3 ? Math.min((wave - 1) / 2, 6) : 0;
         toSpawnDiver = wave >= 2 ? Math.min(wave - 1, 8) : 0;
         spawnT = 0.5f;
@@ -62,12 +100,38 @@ public final class Enemies {
 
     boolean waveDone() { return toSpawn() == 0 && drones.isEmpty(); }
 
-    int aliveLimit() { return Math.min(6 + g.wave / 2, 12); }
+    int aliveLimit() { return Math.min(4 + g.wave / 2, 10); }
+
+    int flyingCount() {
+        int n = 0;
+        for (int i = 0; i < drones.size(); i++) if (drones.get(i).type != SOLDIER) n++;
+        return n;
+    }
+
+    /** Поставить солдата на маршрут; start — с какой точки начать (берётся по кругу). */
+    public Drone addSoldier(float[] route, int start) {
+        Drone d = make(SOLDIER, g.wave);
+        d.route = route;
+        int pts = route.length / 2;
+        d.routeIdx = (start * 2 + 1) % pts;
+        // Не ставим солдата прямо возле игрока.
+        for (int k = 0; k < pts; k++) {
+            int i = (d.routeIdx + k) % pts;
+            float dx = route[i * 2] - g.px, dz = route[i * 2 + 1] - g.pz;
+            if (dx * dx + dz * dz > 144) { d.routeIdx = i; break; }
+        }
+        d.x = route[d.routeIdx * 2];
+        d.z = route[d.routeIdx * 2 + 1];
+        d.routeIdx = (d.routeIdx + 1) % pts;
+        d.yaw = (float) Math.atan2(-(route[d.routeIdx * 2] - d.x), -(route[d.routeIdx * 2 + 1] - d.z));
+        drones.add(d);
+        return d;
+    }
 
     void spawn(float dt) {
         if (toSpawn() == 0) return;
         spawnT -= dt;
-        if (spawnT > 0 || drones.size() >= aliveLimit()) return;
+        if (spawnT > 0 || flyingCount() >= aliveLimit()) return;
         spawnT = 0.7f;
         int type = pickType();
         Drone d = make(type, g.wave);
@@ -95,7 +159,8 @@ public final class Enemies {
     Drone make(int type, int wave) {
         Drone d = new Drone();
         d.type = type;
-        if (type == HEAVY) { d.maxHp = 6 + wave / 3; d.baseY = 2.6f; }
+        if (type == SOLDIER) { d.maxHp = 4 + wave / 4; d.baseY = 1.0f; }
+        else if (type == HEAVY) { d.maxHp = 6 + wave / 3; d.baseY = 2.6f; }
         else if (type == DIVER) { d.maxHp = 1; d.baseY = 2.2f; }
         else { d.maxHp = 2 + wave / 4; d.baseY = 1.6f + rnd.nextFloat() * 1.2f; }
         d.hp = d.maxHp;
@@ -115,6 +180,11 @@ public final class Enemies {
             Drone d = drones.get(i);
             d.spin += dt * (d.type == HEAVY ? 1.2f : 2.5f);
             if (d.flash > 0) d.flash -= dt;
+            if (d.type == SOLDIER) {
+                updateSoldier(d, i, dt, active);
+                keepOutOfBoxes(d);
+                continue;
+            }
             if (d.type == DIVER) {
                 if (updateDiver(d, dt, active)) continue;
             } else {
@@ -175,6 +245,159 @@ public final class Enemies {
         }
         return false;
     }
+
+    // ---------------------------------------------------------------- солдаты
+
+    /**
+     * Солдат не стреляет, пока не заметил игрока. Замечает, если игрок в конусе обзора и не за
+     * препятствием; шкала aware растёт тем быстрее, чем ближе игрок. Слышит выстрелы рядом.
+     */
+    private void updateSoldier(Drone d, int i, float dt, boolean active) {
+        boolean sees = active && seesPlayer(d);
+        float dx = g.px - d.x, dz = g.pz - d.z;
+        float dist = (float) Math.sqrt(dx * dx + dz * dz) + 1e-4f;
+        if (sees) {
+            d.lastX = g.px; d.lastZ = g.pz;
+            float rate = dist < 6 ? 3f : (dist < 12 ? 1.4f : 0.7f);
+            d.aware = Math.min(1f, d.aware + rate * dt);
+            if (d.aware >= 1f && d.mode != ALERT) alert(d);
+            else if (d.mode == PATROL && d.aware > 0.25f) setMode(d, SUSPICIOUS);
+        } else if (d.mode != ALERT) {
+            d.aware = Math.max(0f, d.aware - 0.25f * dt);
+        }
+        d.modeT += dt;
+        float speed = 0;
+        switch (d.mode) {
+            case PATROL: {
+                int pts = d.route.length / 2;
+                float tx = d.route[d.routeIdx * 2], tz = d.route[d.routeIdx * 2 + 1];
+                if (sq(tx - d.x, tz - d.z) < 0.36f) d.routeIdx = (d.routeIdx + 1) % pts;
+                speed = moveTo(d, tx, tz, 1.6f, dt);
+                break;
+            }
+            case SUSPICIOUS:
+                // Остановился и смотрит туда, где что-то заметил или услышал.
+                turnTo(d, d.lastX - d.x, d.lastZ - d.z, 2.5f, dt);
+                if (!sees && d.modeT > 2.5f) setMode(d, SEARCH);
+                break;
+            case ALERT:
+                if (sees) {
+                    turnTo(d, dx, dz, 6f, dt);
+                    // Держит дистанцию 6–12 и стреляет очередями.
+                    if (dist > 12) speed = moveTo(d, g.px, g.pz, 2.8f, dt);
+                    else if (dist < 6) speed = moveTo(d, d.x - dx, d.z - dz, 2.2f, dt);
+                    d.modeT = 0;
+                    if (active) shoot(d, dt);
+                } else {
+                    // Потерял из виду: бежит туда, где видел последний раз.
+                    speed = moveTo(d, d.lastX, d.lastZ, 3.0f, dt);
+                    d.burst = 0;
+                    if (sq(d.lastX - d.x, d.lastZ - d.z) < 1f || d.modeT > 5f) setMode(d, SEARCH);
+                }
+                break;
+            default: // SEARCH: осматривается на месте, потом возвращается к маршруту
+                d.yaw += 1.4f * dt;
+                if (d.modeT > 6f) { setMode(d, PATROL); d.aware = 0; }
+                break;
+        }
+        separate(d, i);
+        d.x += sepX * dt;
+        d.z += sepZ * dt;
+        clampToArena(d);
+        d.y = d.baseY;
+        d.walk += speed * dt * 3.2f;
+    }
+
+    /** Видит ли солдат игрока прямо сейчас: дальность, конус, препятствия. */
+    boolean seesPlayer(Drone d) {
+        if (g.state != Game.PLAYING && g.state != Game.BETWEEN) return false;
+        float dx = g.px - d.x, dz = g.pz - d.z;
+        float d2 = dx * dx + dz * dz;
+        float range = d.mode == ALERT ? VIEW_RANGE * 1.4f : VIEW_RANGE;
+        if (d2 > range * range) return false;
+        float dist = (float) Math.sqrt(d2) + 1e-4f;
+        if (dist > VIEW_NEAR && d.mode != ALERT) {
+            float fx = (float) -Math.sin(d.yaw), fz = (float) -Math.cos(d.yaw);
+            float cos = (fx * dx + fz * dz) / dist;
+            if (cos < (float) Math.cos(VIEW_HALF_ANGLE)) return false;
+        }
+        // Луч от глаз солдата до груди игрока.
+        float ex = d.x, ey = 1.6f, ez = d.z;
+        float tx = g.px - ex, ty = 1.3f - ey, tz = g.pz - ez;
+        float len = (float) Math.sqrt(tx * tx + ty * ty + tz * tz);
+        float w = g.rayWorld(ex, ey, ez, tx / len, ty / len, tz / len, len);
+        return w >= len - 0.3f;
+    }
+
+    /** Игрок выстрелил: солдаты рядом настораживаются и поворачиваются на звук. */
+    public void heardShot(float x, float z) {
+        for (int i = 0; i < drones.size(); i++) {
+            Drone d = drones.get(i);
+            if (d.type != SOLDIER || d.mode == ALERT) continue;
+            if (sq(x - d.x, z - d.z) > HEAR_RANGE * HEAR_RANGE) continue;
+            d.lastX = x; d.lastZ = z;
+            d.aware = Math.max(d.aware, 0.4f);
+            setMode(d, SUSPICIOUS);
+        }
+    }
+
+    private void alert(Drone d) {
+        setMode(d, ALERT);
+        d.aware = 1f;
+        d.reactT = 0.6f; // небольшая задержка перед первым выстрелом, чтобы было честно
+        d.burst = 0;
+        d.fireT = 0;
+    }
+
+    private static void setMode(Drone d, int m) { d.mode = m; d.modeT = 0; }
+
+    private void shoot(Drone d, float dt) {
+        if (d.reactT > 0) { d.reactT -= dt; return; }
+        d.fireT -= dt;
+        if (d.fireT > 0) return;
+        if (d.burst <= 0) d.burst = 3;
+        d.burst--;
+        d.fireT = d.burst > 0 ? 0.12f : 1.4f + rnd.nextFloat() * 0.8f;
+        float fx = (float) -Math.sin(d.yaw), fz = (float) -Math.cos(d.yaw);
+        float sx = d.x + fx * 0.6f, sy = 1.35f, sz = d.z + fz * 0.6f;
+        float tx = g.px - sx, ty = 1.1f - sy, tz = g.pz - sz;
+        float len = (float) Math.sqrt(tx * tx + ty * ty + tz * tz) + 1e-4f;
+        float spread = 0.05f;
+        float a = (rnd.nextFloat() * 2 - 1) * spread;
+        float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+        float speed = 24f;
+        Game.Shot s = new Game.Shot();
+        s.x = sx; s.y = sy; s.z = sz;
+        s.dx = (tx * ca - tz * sa) / len * speed;
+        s.dy = (ty / len + (rnd.nextFloat() * 2 - 1) * spread * 0.5f) * speed;
+        s.dz = (tx * sa + tz * ca) / len * speed;
+        s.life = 2f; s.enemy = true; s.dmg = 6;
+        g.shots.add(s);
+    }
+
+    /** Шаг к точке с поворотом лицом по ходу; возвращает фактическую скорость. */
+    private float moveTo(Drone d, float tx, float tz, float speed, float dt) {
+        float dx = tx - d.x, dz = tz - d.z;
+        float dist = (float) Math.sqrt(dx * dx + dz * dz);
+        if (dist < 0.05f) return 0;
+        if (d.mode != ALERT || !seesPlayer(d)) turnTo(d, dx, dz, 5f, dt);
+        float step = Math.min(dist, speed * dt);
+        d.x += dx / dist * step;
+        d.z += dz / dist * step;
+        return step / dt;
+    }
+
+    private static void turnTo(Drone d, float dx, float dz, float rate, float dt) {
+        if (dx * dx + dz * dz < 1e-6f) return;
+        float want = (float) Math.atan2(-dx, -dz);
+        float diff = want - d.yaw;
+        while (diff > Math.PI) diff -= 2 * Math.PI;
+        while (diff < -Math.PI) diff += 2 * Math.PI;
+        float max = rate * dt;
+        d.yaw += Math.max(-max, Math.min(max, diff));
+    }
+
+    private static float sq(float x, float z) { return x * x + z * z; }
 
     private float sepX, sepZ;
 
@@ -258,6 +481,11 @@ public final class Enemies {
     void hit(Drone d, int dmg) {
         d.hp -= dmg;
         d.flash = 0.08f;
+        if (d.type == SOLDIER && d.mode != ALERT) {
+            // Ранили — значит знает, где игрок.
+            d.lastX = g.px; d.lastZ = g.pz;
+            alert(d);
+        }
         g.burst(d.x, d.y, d.z, 5, 1f, 0.95f, 0.6f, 4f);
         if (d.hp > 0) return;
         drones.remove(d);
@@ -265,8 +493,9 @@ public final class Enemies {
         g.score += d.scoreValue();
         if (d.type == HEAVY) g.burst(d.x, d.y, d.z, 40, 1f, 0.55f, 0.1f, 9f);
         else if (d.type == DIVER) g.burst(d.x, d.y, d.z, 22, 1f, 0.8f, 0.1f, 7f);
+        else if (d.type == SOLDIER) g.burst(d.x, d.y, d.z, 24, 0.9f, 0.15f, 0.1f, 6f);
         else g.burst(d.x, d.y, d.z, 26, 1f, 0.2f, 0.8f, 7f);
-        if (rnd.nextFloat() < (d.type == HEAVY ? 0.6f : 0.15f)) g.dropPickup(d.x, d.z);
+        if (rnd.nextFloat() < (d.type == HEAVY ? 0.6f : (d.type == SOLDIER ? 0.3f : 0.15f))) g.dropPickup(d.x, d.z);
     }
 
     // Для тестов.

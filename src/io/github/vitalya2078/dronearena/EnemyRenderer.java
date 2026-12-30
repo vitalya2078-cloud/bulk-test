@@ -107,6 +107,11 @@ public final class EnemyRenderer {
         for (int i = 0; i < game.shots.size(); i++) {
             Game.Shot s = game.shots.get(i);
             if (!s.enemy) continue;
+            if (s.dx * s.dx + s.dy * s.dy + s.dz * s.dz > 400f) {
+                // Пуля солдата: маленький жёлтый трассер.
+                part(CUBE, s.x, s.y, s.z, t * 400f, 0, 0, 0, 0, 0.09f, 0.09f, 0.09f, 1f, 0.85f, 0.3f, 1f);
+                continue;
+            }
             float k = 0.22f + 0.05f * (float) Math.sin(t * 25f + i);
             part(OCTA, s.x, s.y, s.z, t * 400f, 0, 0, 0, 0, k, k, k, 1f, 0.15f, 0.3f, 1f);
         }
@@ -122,7 +127,9 @@ public final class EnemyRenderer {
     void drawDrone(Enemies.Drone d, float t, float px, float pz) {
         white = d.flash > 0;
         float deg = (float) Math.toDegrees(d.spin);
-        if (d.type == Enemies.HEAVY) {
+        if (d.type == Enemies.SOLDIER) {
+            drawSoldier(d);
+        } else if (d.type == Enemies.HEAVY) {
             // Броненосец: плоский стальной корпус, тёмное кольцо брони, четыре оранжевых
             // двигателя по бокам и светящееся ядро сверху. Ядро тускнеет и краснеет с уроном.
             float hpk = d.maxHp > 0 ? Math.max(0f, (float) d.hp / d.maxHp) : 1f;
@@ -153,6 +160,36 @@ public final class EnemyRenderer {
             }
         }
         white = false;
+    }
+
+    /**
+     * Солдат из коробок: тёмно-красная броня, шлем со светящимся забралом. Цвет забрала и знак
+     * над головой показывают, заметил ли он игрока: голубой — патрулирует, оранжевый «?» —
+     * насторожился, красный «!» — заметил и стреляет.
+     */
+    private void drawSoldier(Enemies.Drone d) {
+        float ry = (float) Math.toDegrees(d.yaw);
+        float x = d.x, z = d.z;
+        float sw = (float) Math.sin(d.walk) * 0.18f, lift = Math.abs((float) Math.cos(d.walk)) * 0.04f;
+        float vr, vg, vb;
+        if (d.mode == Enemies.ALERT) { vr = 1f; vg = 0.15f; vb = 0.1f; }
+        else if (d.mode == Enemies.SUSPICIOUS || d.mode == Enemies.SEARCH) { vr = 1f; vg = 0.6f; vb = 0.1f; }
+        else { vr = 0.3f; vg = 0.8f; vb = 1f; }
+        // Ноги шагают навстречу друг другу.
+        part(CUBE, x, 0, z, ry, -0.16f, 0.42f + lift, sw, 0, 0.2f, 0.84f, 0.22f, 0.32f, 0.36f, 0.28f, 0f);
+        part(CUBE, x, 0, z, ry, 0.16f, 0.42f, -sw, 0, 0.2f, 0.84f, 0.22f, 0.32f, 0.36f, 0.28f, 0f);
+        part(CUBE, x, 0, z, ry, 0, 1.15f, 0, 0, 0.6f, 0.62f, 0.34f, 0.72f, 0.2f, 0.14f, 0.12f);
+        part(CUBE, x, 0, z, ry, 0, 1.27f, -0.175f, 0, 0.3f, 0.07f, 0.02f, vr, vg, vb, 1f);
+        part(CUBE, x, 0, z, ry, -0.38f, 1.12f, -0.12f, 0, 0.14f, 0.5f, 0.16f, 0.62f, 0.17f, 0.12f, 0.08f);
+        part(CUBE, x, 0, z, ry, 0.38f, 1.12f, -0.12f, 0, 0.14f, 0.5f, 0.16f, 0.62f, 0.17f, 0.12f, 0.08f);
+        part(CUBE, x, 0, z, ry, 0, 1.62f, 0, 0, 0.32f, 0.3f, 0.32f, 0.2f, 0.21f, 0.24f, 0f);
+        part(CUBE, x, 0, z, ry, 0, 1.64f, -0.165f, 0, 0.26f, 0.08f, 0.02f, vr, vg, vb, 1f);
+        part(CUBE, x, 0, z, ry, 0.18f, 1.2f, -0.48f, 0, 0.1f, 0.12f, 0.72f, 0.1f, 0.1f, 0.12f, 0f);
+        if (d.mode == Enemies.ALERT || d.mode == Enemies.SUSPICIOUS) {
+            float k = d.mode == Enemies.ALERT ? 1f : 0.75f;
+            part(CUBE, x, 0, z, ry, 0, 2.22f, 0, 0, 0.08f * k, 0.3f * k, 0.08f * k, vr, vg, vb, 1f);
+            part(CUBE, x, 0, z, ry, 0, 2.22f - 0.26f * k, 0, 0, 0.08f * k, 0.08f * k, 0.08f * k, vr, vg, vb, 1f);
+        }
     }
 
     static final int OCTA = 0, CUBE = 1, SPIKE = 2;

@@ -324,6 +324,7 @@ public final class Game {
     private final float[] gun = new float[3];
 
     void firePlayer() {
+        enemies.heardShot(px, pz); // солдаты рядом слышат выстрел
         cameraPos(cam);
         forward(fwd);
         // Цель — то, что под прицелом; пуля летит от дула к этой точке.

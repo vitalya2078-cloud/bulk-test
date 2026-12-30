@@ -17,7 +17,7 @@ import java.util.Comparator;
 public final class EnemyPreview {
     public static void main(String[] a) throws Exception {
         String out = a.length > 0 ? a[0] : "build/preview/enemies.png";
-        int w = 1200, h = 420;
+        int w = 1800, h = 420;
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -26,17 +26,19 @@ public final class EnemyPreview {
 
         Game game = new Game(1);
         Enemies en = game.enemies;
-        int[] types = {Enemies.SCOUT, Enemies.HEAVY, Enemies.HEAVY, Enemies.DIVER};
-        String[] names = {"разведчик", "броненосец", "броненосец, подбит", "камикадзе"};
+        int[] types = {Enemies.SCOUT, Enemies.HEAVY, Enemies.HEAVY, Enemies.DIVER, Enemies.SOLDIER, Enemies.SOLDIER};
+        String[] names = {"разведчик", "броненосец", "броненосец, подбит", "камикадзе", "солдат, патруль", "солдат, заметил"};
         for (int i = 0; i < types.length; i++) {
             Enemies.Drone d = en.make(types[i], 3);
             d.x = 0; d.y = 0; d.z = 0; d.spin = 0.5f;
             if (i == 2) d.hp = 1;
             if (i == 3) d.charge = 0;
+            if (i >= 4) { d.yaw = 2.6f; d.walk = 0.8f; }
+            if (i == 5) d.mode = Enemies.ALERT;
             EnemyRenderer r = new EnemyRenderer();
             r.collector = new EnemyRenderer.Collector();
             r.drawDrone(d, 0f, 3f, 3f); // игрок справа-спереди
-            draw(g, r.collector, i * (w / types.length) + w / types.length / 2, h / 2 - 10, 95f);
+            draw(g, r.collector, i * (w / types.length) + w / types.length / 2, h / 2 - 10 + (types[i] == Enemies.SOLDIER ? 100 : 0), 95f);
             g.setColor(new Color(200, 210, 230));
             g.drawString(names[i], i * (w / types.length) + 20, h - 20);
         }
