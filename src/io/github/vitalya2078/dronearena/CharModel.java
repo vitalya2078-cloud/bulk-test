@@ -176,6 +176,37 @@ final class CharModel {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count);
     }
 
+    /**
+     * Для проверок без видеокарты: скелет на процессоре. Треугольники позы в осях модели (лицом к +Z):
+     * по 9 чисел координат на треугольник и по 3 числа цвета (враг или игрок).
+     */
+    static float[][] skinned(int clip, float t, boolean player) {
+        CharModel m = new CharModel();
+        m.pose(clip, t);
+        int tri = count / 3;
+        float[] pos = new float[tri * 9], col = new float[tri * 3];
+        for (int i = 0; i < count; i++) {
+            int o = i * 15;
+            float x = 0, y = 0, z = 0;
+            for (int k = 0; k < 4; k++) {
+                float w = verts[o + 11 + k];
+                if (w == 0) continue;
+                int b = (int) verts[o + 7 + k] * 12;
+                float px = verts[o], py = verts[o + 1], pz = verts[o + 2];
+                x += w * (m.bonesNow[b] * px + m.bonesNow[b + 1] * py + m.bonesNow[b + 2] * pz + m.bonesNow[b + 3]);
+                y += w * (m.bonesNow[b + 4] * px + m.bonesNow[b + 5] * py + m.bonesNow[b + 6] * pz + m.bonesNow[b + 7]);
+                z += w * (m.bonesNow[b + 8] * px + m.bonesNow[b + 9] * py + m.bonesNow[b + 10] * pz + m.bonesNow[b + 11]);
+            }
+            pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+            if (i % 3 == 0) {
+                float[] c = colors[(int) verts[o + 6]];
+                int q = i / 3 * 3;
+                col[q] = c[player ? 3 : 0]; col[q + 1] = c[player ? 4 : 1]; col[q + 2] = c[player ? 5 : 2];
+            }
+        }
+        return new float[][]{pos, col};
+    }
+
     /** Где кисть правой руки в мире после draw() (для автомата): out = x, y, z. */
     void hand(float[] out) {
         int o = bones * 12;
