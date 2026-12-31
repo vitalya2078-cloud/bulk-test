@@ -181,8 +181,8 @@ final class Shaders {
         "  vec2 uv = vec2(fract(lon / 6.2831853 + 0.5), 1.0 - lat / 1.5707963);\n" +
         "  vec4 t = texture2D(uSky, uv);\n" +
         "  vec3 c = t.rgb * t.a * 8.0 * uExposure;\n" +
-        "  c = c / (1.0 + c * 0.6);\n" + // тонирование: яркое солнце не обрезается в белое пятно
-        "  c = pow(c, vec3(1.0 / 1.2));\n" +
+        "  c = c / (1.0 + c * 0.35);\n" + // тонирование: яркое солнце не обрезается в белое пятно
+        "  c = pow(c, vec3(1.0 / 2.2));\n" +
         "  gl_FragColor = vec4(c, 1.0);\n}\n";
 
     static final String SKY_V =

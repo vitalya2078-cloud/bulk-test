@@ -190,7 +190,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, hdri.texture());
             GLES20.glUniform1i(GLES20.glGetUniformLocation(skyHdriProg, "uSky"), 0);
             number(skyHdriProg, "uRot", HdriSky.rotation);
-            number(skyHdriProg, "uExposure", 1.0f);
+            number(skyHdriProg, "uExposure", 1.3f);
             upload(streamVbo, verts, verts.length, GLES20.GL_STREAM_DRAW);
             attribs(5, 2, 3);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);

@@ -67,8 +67,9 @@ def main():
     rgb = np.clip(small / (m[..., None] * RANGE), 0, 1)
     out = np.concatenate([np.round(rgb * 255), np.round(m[..., None] * 255)], -1).astype(np.uint8)
     def tone(c):  # как в SKY_HDRI_F
-        c = c / (1 + c * 0.6)
-        return np.power(c, 1 / 1.2)
+        c = c * 1.3  # uExposure в GameRenderer
+        c = c / (1 + c * 0.35)
+        return np.power(c, 1 / 2.2)
     lat = math.pi / 2 - (np.arange(H) + 0.5) / H * (math.pi / 2)
     shown = tone(np.minimum(small, RANGE))
     ring = shown[lat < math.radians(8)].reshape(-1, 3).mean(0)          # дымка у горизонта
