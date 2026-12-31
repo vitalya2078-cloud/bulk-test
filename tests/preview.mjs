@@ -15,6 +15,8 @@ try {
     await page.evaluate(async ({ calls, hud }) => {
       const gl = document.getElementById('c').getContext('webgl', { alpha: false, stencil: true, antialias: true, preserveDrawingBuffer: true });
       const o = [null], fl = s => new Float32Array(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer), AB = gl.ARRAY_BUFFER;
+      const packed = {}; // какие буферы хранят глубину вместе с трафаретом
+      let rb = 0;
       const run = {
         shader: (i, t) => o[i] = gl.createShader(t), source: (i, s) => gl.shaderSource(o[i], s),
         compile: i => { gl.compileShader(o[i]); if (!gl.getShaderParameter(o[i], gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o[i])); },
@@ -36,9 +38,9 @@ try {
         texImage: (f, w, h, t) => gl.texImage2D(gl.TEXTURE_2D, 0, f, w, h, 0, f, t, null),
         framebuffer: i => o[i] = gl.createFramebuffer(), bindFb: f => gl.bindFramebuffer(gl.FRAMEBUFFER, o[f] || null),
         fbTex: (a, t) => gl.framebufferTexture2D(gl.FRAMEBUFFER, a, gl.TEXTURE_2D, o[t], 0),
-        renderbuffer: i => o[i] = gl.createRenderbuffer(), bindRb: r => gl.bindRenderbuffer(gl.RENDERBUFFER, o[r] || null),
-        rbStorage: (f, w, h) => gl.renderbufferStorage(gl.RENDERBUFFER, f === 0x88F0 ? gl.DEPTH_STENCIL : f, w, h),
-        fbRb: (a, r) => { if (a !== 0x8D20) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, a === 0x8D00 ? gl.DEPTH_STENCIL_ATTACHMENT : a, gl.RENDERBUFFER, o[r]); },
+        renderbuffer: i => o[i] = gl.createRenderbuffer(), bindRb: r => { rb = r; gl.bindRenderbuffer(gl.RENDERBUFFER, o[r] || null); },
+        rbStorage: (f, w, h) => { packed[rb] = f === 0x88F0; gl.renderbufferStorage(gl.RENDERBUFFER, packed[rb] ? gl.DEPTH_STENCIL : f, w, h); },
+        fbRb: (a, r) => { if (a !== 0x8D20) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, a === 0x8D00 && packed[r] ? gl.DEPTH_STENCIL_ATTACHMENT : a, gl.RENDERBUFFER, o[r]); },
       };
       for (const [f, ...a] of calls) {
         run[f](...a);
