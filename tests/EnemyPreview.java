@@ -18,6 +18,14 @@ public final class EnemyPreview {
     public static void main(String[] a) throws Exception {
         String out = a.length > 0 ? a[0] : "build/preview/enemies.png";
         int w = 1800, h = 420;
+        Textures.decoder = new Textures.Decoder() { // модель солдата из res/raw, как на телефоне
+            public Textures.Image decode(String name) { return null; }
+            public byte[] raw(String name) {
+                try { File f = new File("res/raw/" + name + ".bin"); return f.exists() ? java.nio.file.Files.readAllBytes(f.toPath()) : null; }
+                catch (java.io.IOException e) { return null; }
+            }
+        };
+        CharModel.load();
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -35,6 +43,13 @@ public final class EnemyPreview {
             if (i == 3) d.charge = 0;
             if (i >= 4) { d.yaw = 2.6f; d.walk = 0.8f; }
             if (i == 5) d.mode = Enemies.ALERT;
+            if (types[i] == Enemies.SOLDIER && CharModel.available()) { // модель: патруль стоит, заметивший целится
+                float[][] s = CharModel.skinned(i == 5 ? CharModel.SHOOT : CharModel.IDLE, i == 5 ? 0.12f : 0.6f, false);
+                drawModel(g, s, i * (w / types.length) + w / types.length / 2, h / 2 + 130, 160f, i == 5 ? -0.4f : 0.5f);
+                g.setColor(new Color(200, 210, 230));
+                g.drawString(names[i] + " (модель)", i * (w / types.length) + 20, h - 20);
+                continue;
+            }
             EnemyRenderer r = new EnemyRenderer();
             r.collector = new EnemyRenderer.Collector();
             r.drawDrone(d, 0f, 3f, 3f); // игрок справа-спереди
@@ -83,6 +98,40 @@ public final class EnemyPreview {
                 tri[10] = facing;
                 tris.add(tri);
             }
+        }
+        Collections.sort(tris, new Comparator<float[]>() {
+            public int compare(float[] p, float[] q) { return Float.compare(q[6], p[6]); }
+        });
+        for (float[] t : tris) {
+            g.setColor(new Color(clamp(t[7]), clamp(t[8]), clamp(t[9])));
+            int[] xs = {(int) t[0], (int) t[2], (int) t[4]}, ys = {(int) t[1], (int) t[3], (int) t[5]};
+            g.fillPolygon(xs, ys, 3);
+        }
+    }
+
+    /** Модель солдата (треугольники в осях модели, лицом к +Z), поворот turn и та же камера, что у draw. */
+    static void drawModel(Graphics2D g, float[][] s, int cx, int cy, float scale, float turn) {
+        float yaw = 0.6f + turn, pitch = 0.3f;
+        float cyw = (float) Math.cos(yaw), syw = (float) Math.sin(yaw), cp = (float) Math.cos(pitch), sp = (float) Math.sin(pitch);
+        float[] l = norm(0.42f, 0.72f, 0.55f);
+        float[] pos = s[0], col = s[1];
+        ArrayList<float[]> tris = new ArrayList<float[]>();
+        for (int t = 0; t < pos.length / 9; t++) {
+            float[][] wp = new float[3][];
+            for (int k = 0; k < 3; k++) wp[k] = new float[]{pos[t * 9 + k * 3], pos[t * 9 + k * 3 + 1], -pos[t * 9 + k * 3 + 2]};
+            float[] n = norm(cross(sub(wp[1], wp[0]), sub(wp[2], wp[0])));
+            float[] tri = new float[11];
+            float depth = 0;
+            for (int k = 0; k < 3; k++) {
+                float x = wp[k][0], y = wp[k][1], z = wp[k][2];
+                float x1 = x * cyw - z * syw, z1 = x * syw + z * cyw;
+                float y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
+                tri[k * 2] = cx + x1 * scale; tri[k * 2 + 1] = cy - y2 * scale; depth += z2;
+            }
+            tri[6] = depth / 3;
+            float d = Math.abs(n[0] * l[0] + n[1] * l[1] + n[2] * l[2]);
+            for (int k = 0; k < 3; k++) tri[7 + k] = (col[t * 3 + k] * 1.5f + 0.05f) * (0.55f + 0.6f * d);
+            tris.add(tri);
         }
         Collections.sort(tris, new Comparator<float[]>() {
             public int compare(float[] p, float[] q) { return Float.compare(q[6], p[6]); }

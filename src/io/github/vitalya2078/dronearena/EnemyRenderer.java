@@ -136,6 +136,20 @@ public final class EnemyRenderer {
         if (models) soldierModels(viewProj, cam, game);
     }
 
+    /** Точка у груди справа, где держат автомат на бегу (в тех же осях, что part: 0 — лицом к -Z). */
+    private static void chest(float x, float y, float z, float yaw, float[] out) {
+        float ox = 0.2f, oy = 1.0f, oz = -0.3f, c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
+        out[0] = x + ox * c + oz * s; out[1] = y + oy; out[2] = z - ox * s + oz * c;
+    }
+
+    /** Автомат у кисти, стволом по взгляду: крупный и светлее тела, чтобы читался спереди и издали. */
+    private void gun(float hx, float hy, float hz, float ry, float r, float g, float b) {
+        part(CUBE, hx, hy, hz, ry, 0, 0.03f, -0.26f, 0, 0.09f, 0.13f, 0.72f, r, g, b, 0f);          // корпус
+        part(CUBE, hx, hy, hz, ry, 0, 0.07f, -0.7f, 0, 0.045f, 0.045f, 0.24f, 0.16f, 0.16f, 0.17f, 0f); // ствол
+        part(CUBE, hx, hy, hz, ry, 0, -0.1f, -0.2f, 0, 0.06f, 0.2f, 0.09f, 0.16f, 0.16f, 0.17f, 0f);   // магазин
+        part(CUBE, hx, hy, hz, ry, 0, 0.0f, 0.16f, 0, 0.08f, 0.16f, 0.2f, r * 0.8f, g * 0.8f, b * 0.8f, 0f); // приклад
+    }
+
     /** Герой в виде от третьего лица: синий солдат, бег и шаг по скорости, стоя держит автомат наготове. */
     public void drawHero(float[] vp, float[] cam, Game g) {
         if (!figure.ready()) return;
@@ -148,15 +162,15 @@ public final class EnemyRenderer {
         else { clip = CharModel.SHOOT; ct = 0.12f; }
         figure.begin(vp, cam, sun, amb, fogC, fogDen);
         figure.draw(g.px, 0, g.pz, g.yaw, 0, clip, ct, true, 0f);
-        figure.hand(hand);
+        if (clip == CharModel.SHOOT) figure.hand(hand); else chest(g.px, 0, g.pz, g.yaw, hand);
         figure.end();
         GLES20.glUseProgram(program);
         GLES20.glEnableVertexAttribArray(aPos);
         GLES20.glEnableVertexAttribArray(aNor);
         white = false;
         float ry = (float) Math.toDegrees(g.yaw);
-        part(CUBE, hand[0], hand[1], hand[2], ry, 0, 0.02f, -0.24f, 0, 0.08f, 0.11f, 0.66f, 0.2f, 0.22f, 0.3f, 0f);
-        part(CUBE, hand[0], hand[1], hand[2], ry, 0, 0.03f, -0.58f, 0, 0.05f, 0.05f, 0.08f, 0.25f, 0.9f, 1f, 1f);
+        gun(hand[0], hand[1], hand[2], ry, 0.62f, 0.66f, 0.74f);
+        part(CUBE, hand[0], hand[1], hand[2], ry, 0, 0.04f, -0.66f, 0, 0.05f, 0.05f, 0.08f, 0.25f, 0.9f, 1f, 1f);
         GLES20.glDisableVertexAttribArray(aPos);
         GLES20.glDisableVertexAttribArray(aNor);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
@@ -166,7 +180,7 @@ public final class EnemyRenderer {
     private void soldierModels(float[] vp, float[] cam, Game game) {
         int n = 0;
         for (int i = 0; i < game.drones.size(); i++) if (game.drones.get(i).type == Enemies.SOLDIER) n++;
-        if (n == 0) return;
+        if (n == 0 && game.enemies.fallen.isEmpty()) return;
         fogC[0] = fogR; fogC[1] = fogG; fogC[2] = fogB;
         float t = game.time;
         if (hands.length < n * 3) hands = new float[n * 3];
@@ -179,13 +193,24 @@ public final class EnemyRenderer {
             float cycle = (float) (d.walk / (Math.PI * 2));
             if (d.speedNow > 2.4f) { clip = CharModel.RUN; ct = cycle * CharModel.duration(clip); }
             else if (d.speedNow > 0.2f) { clip = CharModel.WALK; ct = cycle * CharModel.duration(clip); }
+            else if (d.flash > 0 && d.shotT <= 0) { clip = CharModel.HIT; ct = (0.08f - d.flash) * 3f; }
             else if (d.shotT > 0) { clip = CharModel.SHOOT; ct = (0.5f - d.shotT) * 1.2f; }
             else if (d.mode == Enemies.ALERT) { clip = CharModel.SHOOT; ct = 0.12f; } // держит прицел
             else { clip = CharModel.IDLE; ct = t + d.phase; }
             figure.draw(d.x, 0, d.z, d.yaw, 0, clip, ct, false, d.flash > 0 ? 0.8f : 0f);
-            figure.hand(hand);
+            if (clip == CharModel.SHOOT) figure.hand(hand); // целится: автомат в руке
+            else chest(d.x, 0, d.z, d.yaw, hand);           // идёт или стоит: автомат у груди
             System.arraycopy(hand, 0, hands, k * 3, 3);
             k++;
+        }
+        // павшие: клип поражения, потом падение навзничь и уход в землю
+        for (int i = 0; i < game.enemies.fallen.size(); i++) {
+            float[] f = game.enemies.fallen.get(i);
+            float a = f[3];
+            float fall = Math.min(1f, Math.max(0f, (a - 0.25f) / 0.45f));
+            fall = fall * fall * (3 - 2 * fall);
+            float sink = Math.max(0f, a - (Enemies.FALLEN_LIFE - 1.5f)) * 0.35f;
+            figure.draw(f[0], -sink + fall * 0.12f, f[1], f[2], 88f * fall, CharModel.DEFEAT, Math.min(a, 0.5f), false, 0f);
         }
         figure.end();
         GLES20.glUseProgram(program);
@@ -199,9 +224,7 @@ public final class EnemyRenderer {
             float ry = (float) Math.toDegrees(d.yaw);
             float hx = hands[k * 3], hy = hands[k * 3 + 1], hz = hands[k * 3 + 2];
             k++;
-            // автомат: из кисти вперёд, по направлению взгляда
-            part(CUBE, hx, hy, hz, ry, 0, 0.02f, -0.22f, 0, 0.07f, 0.1f, 0.62f, 0.12f, 0.12f, 0.13f, 0f);
-            part(CUBE, hx, hy, hz, ry, 0, -0.09f, -0.12f, 0, 0.05f, 0.14f, 0.07f, 0.12f, 0.12f, 0.13f, 0f);
+            gun(hx, hy, hz, ry, 0.62f, 0.6f, 0.52f);
             if (d.mode == Enemies.ALERT || d.mode == Enemies.SUSPICIOUS) {
                 float s = d.mode == Enemies.ALERT ? 1f : 0.75f;
                 float r = 1f, g = d.mode == Enemies.ALERT ? 0.15f : 0.6f, b = 0.1f;
