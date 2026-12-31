@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
         gl.setPreserveEGLContextOnPause(true);
         int sky = getResources().getIdentifier("sky", "raw", getPackageName()); // небо HDRI, если файл есть
         if (sky != 0) HdriSky.load(getResources().openRawResource(sky));
+        Textures.decoder = new TexturesAndroid(this); // текстуры-картинки из res/raw, если есть
         gl.setRenderer(new GameRenderer(game, controls));
 
         FrameLayout root = new FrameLayout(this);

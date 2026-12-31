@@ -33,7 +33,7 @@ try {
         stencilFunc: (f, r, m) => gl.stencilFunc(f, r, m), stencilOp: (a, b, c) => gl.stencilOp(a, b, c),
         blend: (a, b) => gl.blendFunc(a, b), clear: m => gl.clear(m), viewport: (...a) => gl.viewport(...a),
         u1i: (l, x) => gl.uniform1i(o[l], x), frontFace: m => gl.frontFace(m), u2: (l, x, y) => gl.uniform2f(o[l], x, y),
-        texture: i => o[i] = gl.createTexture(), bindTex: t => gl.bindTexture(gl.TEXTURE_2D, o[t] || null),
+        texture: i => o[i] = gl.createTexture(), bindTex: t => gl.bindTexture(gl.TEXTURE_2D, o[t] || null), mipmap: () => gl.generateMipmap(gl.TEXTURE_2D),
         activeTex: u => gl.activeTexture(u), texParam: (p, v) => gl.texParameteri(gl.TEXTURE_2D, p, v),
         texImage: (f, w, h, t) => gl.texImage2D(gl.TEXTURE_2D, 0, f, w, h, 0, f, t, null),
         texData: (f, w, h, t, d) => gl.texImage2D(gl.TEXTURE_2D, 0, f, w, h, 0, f, t, Uint8Array.from(atob(d), c => c.charCodeAt(0))),

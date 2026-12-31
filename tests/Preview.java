@@ -76,6 +76,23 @@ public final class Preview implements Hud.Pen {
         File out = new File(a[0]); out.mkdirs();
         String sky = System.getProperty("dronearena.sky"); // кадры с небом HDRI (Claude Duet)
         if (sky != null) HdriSky.load(new FileInputStream(sky));
+        Textures.decoder = new Textures.Decoder() { // картинки из res/raw, как на телефоне
+            public Textures.Image decode(String name) {
+                try {
+                    File f = new File("res/raw/" + name + ".jpg");
+                    if (!f.exists()) f = new File("res/raw/" + name + ".png");
+                    if (!f.exists()) return null;
+                    BufferedImage im = javax.imageio.ImageIO.read(f);
+                    int w = im.getWidth(), h = im.getHeight();
+                    byte[] out = new byte[w * h * 4];
+                    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                        int c = im.getRGB(x, y), i = (y * w + x) * 4;
+                        out[i] = (byte) (c >> 16); out[i + 1] = (byte) (c >> 8); out[i + 2] = (byte) c; out[i + 3] = (byte) (c >>> 24);
+                    }
+                    return new Textures.Image(w, h, out);
+                } catch (IOException e) { return null; }
+            }
+        };
         String[] names = {"menu", "third", "first", "wall", "pause", "over", "i-pier", "i-street", "i-first", "i-house", "i-shore", "i-square", "i-over", "i-crate", "i-evac", "i-win"};
         for (int k = 0; k < names.length; k++) {
             Game g = new Game(5); Controls c = new Controls(); c.resize(W, H); g.bests[0] = g.best = 480;
