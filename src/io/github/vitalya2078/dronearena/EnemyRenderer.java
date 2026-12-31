@@ -210,7 +210,7 @@ public final class EnemyRenderer {
             float fall = Math.min(1f, Math.max(0f, (a - 0.25f) / 0.45f));
             fall = fall * fall * (3 - 2 * fall);
             float sink = Math.max(0f, a - (Enemies.FALLEN_LIFE - 1.5f)) * 0.35f;
-            figure.draw(f[0], -sink + fall * 0.12f, f[1], f[2], 88f * fall, CharModel.DEFEAT, Math.min(a, 0.5f), false, 0f);
+            figure.draw(f[0], -sink + fall * 0.2f, f[1], f[2], -84f * fall, CharModel.DEFEAT, Math.min(a, 0.5f), false, 0f);
         }
         figure.end();
         GLES20.glUseProgram(program);
