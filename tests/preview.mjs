@@ -13,7 +13,7 @@ try {
     const calls = JSON.parse(fs.readFileSync(`${dir}/${name}.json`, 'utf8'));
     const hud = 'data:image/png;base64,' + fs.readFileSync(`${dir}/hud-${name}.png`).toString('base64');
     await page.evaluate(async ({ calls, hud }) => {
-      const gl = document.getElementById('c').getContext('webgl', { alpha: false, antialias: true, preserveDrawingBuffer: true });
+      const gl = document.getElementById('c').getContext('webgl', { alpha: false, stencil: true, antialias: true, preserveDrawingBuffer: true });
       const o = [null], fl = s => new Float32Array(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer), AB = gl.ARRAY_BUFFER;
       const run = {
         shader: (i, t) => o[i] = gl.createShader(t), source: (i, s) => gl.shaderSource(o[i], s),
@@ -28,6 +28,7 @@ try {
         on: i => gl.enableVertexAttribArray(i), off: i => gl.disableVertexAttribArray(i),
         pointer: (i, n, s, f) => gl.vertexAttribPointer(i, n, gl.FLOAT, false, s, f), draw: (m, f, n) => gl.drawArrays(m, f, n),
         enable: c => gl.enable(c), disable: c => gl.disable(c), depthMask: b => gl.depthMask(b),
+        stencilFunc: (f, r, m) => gl.stencilFunc(f, r, m), stencilOp: (a, b, c) => gl.stencilOp(a, b, c),
         blend: (a, b) => gl.blendFunc(a, b), clear: m => gl.clear(m), viewport: (...a) => gl.viewport(...a),
       };
       for (const [f, ...a] of calls) {

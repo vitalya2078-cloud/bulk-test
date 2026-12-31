@@ -7,6 +7,8 @@ final class Scene {
     final Mesh world = new Mesh();      // неподвижное: строится один раз
     final Mesh actors = new Mesh();     // герой, аптечки
     final Mesh weapon = new Mesh();     // оружие в виде от первого лица (поверх мира)
+    /** Неподвижные тени построек; рисуются через трафарет, чтобы не темнеть внахлёст. */
+    final Sprites groundShadows = new Sprites();
     final Sprites shadows = new Sprites();
     final Sprites glows = new Sprites();
     final Sprites weaponGlows = new Sprites();
@@ -22,8 +24,21 @@ final class Scene {
     // ------------------------------------------------------------ арена
 
     void buildWorld(Game game) {
-        Mesh m = world;
-        m.clear();
+        Level l = game.level;
+        world.clear();
+        groundShadows.clear();
+        if (l.id == Level.ISLAND) terrain(world); else arena(world);
+        for (int i = 0; i < l.boxes.size(); i++) { obstacle(world, l.boxes.get(i)); boxShadow(l, l.boxes.get(i)); }
+        for (int i = 0; i < l.deco.size(); i++) {
+            obstacle(world, l.deco.get(i));
+            if (l.deco.get(i).y0 > 0.5f) boxShadow(l, l.deco.get(i));
+        }
+        for (int i = 0; i < l.props.size(); i++) prop(world, l, l.props.get(i));
+        world.identity();
+        world.pattern = 0;
+    }
+
+    private void arena(Mesh m) {
         float a = Game.ARENA, h = Game.WALL_H;
         m.color(0.20f, 0.22f, 0.30f).pattern = 1;
         m.box(0, -0.5f, 0, a * 2, 1, a * 2);
@@ -51,12 +66,18 @@ final class Scene {
             m.prism(a, 6.6f, 7.2f, -a, 0.5f, 0.2f, 8);
             m.pop();
         }
-        for (int i = 0; i < game.boxes.size(); i++) obstacle(m, game.boxes.get(i));
         city(m);
     }
 
     private void obstacle(Mesh m, Game.Box b) {
         float cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, sx = b.x1 - b.x0, sz = b.z1 - b.z0, h = b.h;
+        if (b.kind == 3) return;
+        if (b.kind == 2) {
+            m.color(b.r, b.g, b.b).pattern = b.pattern;
+            m.box(cx, (b.y0 + h) / 2, cz, sx, h - b.y0, sz);
+            m.pattern = 0;
+            return;
+        }
         if (b.kind == 0) {
             m.color(0.42f, 0.41f, 0.52f);
             m.box(cx, h / 2, cz, sx - 0.16f, h, sz - 0.16f);
@@ -101,17 +122,217 @@ final class Scene {
         m.pattern = 0;
     }
 
+    // ------------------------------------------------------------ остров
+
+    private static final float[] RINGS = {200, 45, 28, 18, 13, 9, 6.5f, 5, 4, 2.5f, 1, -1, -4, -9, -16};
+
+    /** Рельеф: трава, пляж, дно; вокруг море до горизонта. */
+    private void terrain(Mesh m) {
+        int n = 96;
+        m.pattern = 4;
+        for (int i = 0; i < n; i++) for (int k = 0; k + 1 < RINGS.length; k++) {
+            ground(m, i, k, n); ground(m, i + 1, k, n); ground(m, i, k + 1, n);
+            ground(m, i + 1, k, n); ground(m, i + 1, k + 1, n); ground(m, i, k + 1, n);
+        }
+        m.pattern = 5;
+        for (int i = 0; i < n; i++) for (int k = 0; k + 1 < SEA.length; k++) {
+            sea(m, i, k, n); sea(m, i + 1, k, n); sea(m, i, k + 1, n);
+            sea(m, i + 1, k, n); sea(m, i + 1, k + 1, n); sea(m, i, k + 1, n);
+        }
+        m.pattern = 0;
+    }
+
+    private void ground(Mesh m, int i, int k, int n) {
+        double a = 2 * Math.PI * (i % n) / n;
+        float r = Math.max(0, Level.shore(a) - RINGS[k]), d = RINGS[k];
+        float y = d >= 4 ? 0 : -(float) Math.pow((4 - d) / 18, 1.2) * 3.2f;
+        float s = Game.clamp((d - 6) / 5, 0, 1), wet = Game.clamp((d + 1) / 3, 0.72f, 1); // песок -> трава, у воды мокрый
+        m.vertex((float) Math.cos(a) * r, y, (float) Math.sin(a) * r,
+                (0.93f + (0.45f - 0.93f) * s) * wet, (0.83f + (0.62f - 0.83f) * s) * wet, (0.60f + (0.27f - 0.60f) * s) * wet);
+    }
+
+    /** Кольца моря: расстояние за кромку берега и цвет. */
+    private static final float[][] SEA = {{-2, 0.92f, 0.97f, 0.95f}, {0.6f, 0.92f, 0.97f, 0.95f}, {2, 0.40f, 0.80f, 0.78f},
+            {9, 0.20f, 0.62f, 0.70f}, {30, 0.09f, 0.40f, 0.58f}, {110, 0.07f, 0.31f, 0.50f}, {330, 0.07f, 0.31f, 0.50f}};
+
+    private void sea(Mesh m, int i, int k, int n) {
+        double a = 2 * Math.PI * (i % n) / n;
+        float[] q = SEA[k];
+        float r = Level.shore(a) + q[0];
+        m.vertex((float) Math.cos(a) * r, -0.5f, (float) Math.sin(a) * r, q[1], q[2], q[3]);
+    }
+
+    /** Украшения. Начало координат фигуры — на земле, поворот вокруг Y. */
+    private void prop(Mesh m, Level l, Level.Prop p) {
+        float k = p.size;
+        m.push();
+        m.move(p.x, 0, p.z);
+        m.rotY(p.rot);
+        switch (p.type) {
+            case Level.Prop.PINE:
+                m.color(0.42f, 0.30f, 0.20f); m.prism(0, 0, 1.6f * k, 0, 0.2f, 0.15f, 6);
+                for (int i = 0; i < 3; i++) {
+                    m.color(0.17f + i * 0.03f, 0.40f + i * 0.045f, 0.27f + i * 0.02f);
+                    m.prism(0, (1.2f + i * 1.35f) * k, (3.2f + i * 1.45f) * k, 0, (1.75f - i * 0.42f) * k, 0.02f, 7);
+                }
+                cone(l, p.x, p.z, 1.75f * k, 1.2f * k, 6.1f * k);
+                break;
+            case Level.Prop.OAK:
+                m.color(0.45f, 0.33f, 0.23f); m.prism(0, 0, 2.4f * k, 0, 0.24f, 0.16f, 6);
+                m.color(0.40f, 0.58f, 0.24f); m.ball(0, 3.3f * k, 0, 1.45f * k, 8);
+                m.color(0.46f, 0.64f, 0.27f); m.ball(0.9f * k, 2.8f * k, 0.3f, 0.95f * k, 7);
+                m.color(0.35f, 0.53f, 0.22f); m.ball(-0.8f * k, 2.9f * k, -0.4f, 1.0f * k, 7);
+                cone(l, p.x, p.z, 1.6f * k, 2.4f * k, 4.6f * k);
+                break;
+            case Level.Prop.BUSH:
+                m.color(0.35f, 0.54f, 0.24f); m.ball(0, 0.4f * k, 0, 0.62f * k, 7);
+                m.color(0.43f, 0.61f, 0.27f); m.ball(0.42f * k, 0.3f * k, 0.2f, 0.45f * k, 6);
+                cone(l, p.x, p.z, 0.7f * k, 0, 0.8f * k);
+                break;
+            case Level.Prop.ROCK:
+                m.color(0.58f, 0.58f, 0.60f).pattern = 4;
+                m.taper(0, 0.5f * k, 0, 1.8f * k, 1.3f * k, 1.5f * k, 0.55f);
+                m.rotY(0.8f);
+                m.color(0.50f, 0.50f, 0.53f); m.taper(0.5f * k, 0.25f * k, 0.3f * k, 1.2f * k, 0.8f * k, 1.1f * k, 0.6f);
+                m.pattern = 0;
+                cone(l, p.x, p.z, 0.95f * k, 0, 1.4f * k);
+                break;
+            case Level.Prop.GRASS:
+                m.color(0.38f, 0.56f, 0.23f);
+                for (int i = 0; i < 3; i++) {
+                    m.push(); m.move((i - 1) * 0.13f, 0, (i % 2) * 0.12f); m.rotZ((1 - i) * 0.3f);
+                    m.prism(0, 0, (0.32f + i % 2 * 0.14f) * k, 0, 0.05f, 0, 3); m.pop();
+                }
+                break;
+            case Level.Prop.LAMP:
+                m.color(0.27f, 0.31f, 0.34f); m.prism(0, 0, 4.4f, 0, 0.09f, 0.06f, 6); m.prism(0, 0, 0.35f, 0, 0.17f, 0.14f, 6);
+                m.box(0, 4.35f, -0.55f, 0.08f, 0.08f, 1.2f); m.box(0, 4.3f, -1.15f, 0.26f, 0.12f, 0.46f);
+                m.light(1f, 0.93f, 0.72f); m.box(0, 4.22f, -1.15f, 0.2f, 0.05f, 0.38f);
+                castBox(l, p.x - 0.07f, 0, p.z - 0.07f, p.x + 0.07f, 4.4f, p.z + 0.07f);
+                break;
+            case Level.Prop.BARREL:
+                m.color(p.r, p.g, p.bl); m.prism(0, 0, 0.95f, 0, 0.31f, 0.31f, 10);
+                m.color(p.r * 0.6f, p.g * 0.6f, p.bl * 0.6f); m.prism(0, 0.28f, 0.34f, 0, 0.33f, 0.33f, 10); m.prism(0, 0.6f, 0.66f, 0, 0.33f, 0.33f, 10);
+                castBox(l, p.x - 0.25f, 0, p.z - 0.25f, p.x + 0.25f, 0.95f, p.z + 0.25f);
+                break;
+            case Level.Prop.CAR: car(m, l, p); break;
+            case Level.Prop.LIGHTHOUSE:
+                m.color(0.55f, 0.54f, 0.52f); m.prism(0, 0, 0.8f, 0, 2.7f, 2.5f, 12);
+                for (int i = 0; i < 6; i++) {
+                    if (i % 2 == 0) m.color(0.93f, 0.92f, 0.88f); else m.color(0.78f, 0.24f, 0.20f);
+                    m.prism(0, 0.8f + i * 2.1f, 2.9f + i * 2.1f, 0, 2.1f - i * 0.13f, 1.97f - i * 0.13f, 12);
+                }
+                m.color(0.24f, 0.27f, 0.32f); m.prism(0, 13.4f, 13.7f, 0, 1.9f, 1.9f, 12);
+                for (int i = 0; i < 8; i++) { m.push(); m.rotY(i * 0.7854f); m.box(0, 14.1f, -1.8f, 0.06f, 0.8f, 0.06f); m.box(0, 14.5f, -1.75f, 1.4f, 0.06f, 0.06f); m.pop(); }
+                m.light(1f, 0.90f, 0.60f); m.prism(0, 13.7f, 15.5f, 0, 0.95f, 0.95f, 8);
+                m.color(0.24f, 0.27f, 0.32f);
+                for (int i = 0; i < 4; i++) { m.push(); m.rotY(i * 1.5708f); m.box(0, 14.6f, -0.95f, 0.1f, 1.8f, 0.1f); m.pop(); }
+                m.color(0.78f, 0.24f, 0.20f); m.prism(0, 15.5f, 16.8f, 0, 1.35f, 0.1f, 12);
+                m.color(0.35f, 0.24f, 0.17f); m.box(-2.1f, 1.2f, 0, 0.5f, 2.2f, 1.1f);
+                castBox(l, p.x - 1.4f, 0, p.z - 1.4f, p.x + 1.4f, 16, p.z + 1.4f);
+                break;
+            case Level.Prop.TANK:
+                m.color(0.62f, 0.36f, 0.26f).pattern = 4; m.prism(0, 8.2f, 11.2f, 0, 2.1f, 2.1f, 12);
+                m.pattern = 0;
+                m.color(0.42f, 0.30f, 0.26f); m.prism(0, 9.0f, 9.12f, 0, 2.15f, 2.15f, 12); m.prism(0, 10.2f, 10.32f, 0, 2.15f, 2.15f, 12);
+                m.color(0.36f, 0.40f, 0.44f); m.prism(0, 11.2f, 12.3f, 0, 2.35f, 0.1f, 12);
+                castBox(l, p.x - 1.7f, 8.2f, p.z - 1.7f, p.x + 1.7f, 11.4f, p.z + 1.7f);
+                break;
+            case Level.Prop.GABLE:
+                m.color(p.r, p.g, p.bl).pattern = 7;
+                m.gable(0, k, 0, p.a, p.b, p.c);
+                m.pattern = 0;
+                hull.clear();
+                for (int i = 0; i < 4; i++) cast(p.x + (i % 2 == 0 ? -1 : 1) * p.a / 2, k, p.z + (i < 2 ? -1 : 1) * p.c / 2);
+                cast(p.x - p.a / 2, k + p.b, p.z); cast(p.x + p.a / 2, k + p.b, p.z);
+                fan(l);
+                break;
+            case Level.Prop.BOAT:
+                m.move(0, -0.5f, 0);
+                m.color(0.88f, 0.87f, 0.82f); m.taper(0, 0.2f, 0, 1.2f, 0.7f, 3.4f, 1.25f);
+                m.color(0.24f, 0.48f, 0.60f); m.taper(0, 0.5f, 0, 1.53f, 0.12f, 4.3f, 1.02f);
+                m.color(0.50f, 0.37f, 0.25f); m.box(0, 0.57f, 0, 1.2f, 0.04f, 3.7f);
+                m.color(0.38f, 0.27f, 0.18f); m.box(0, 0.68f, -0.7f, 1.4f, 0.08f, 0.35f); m.box(0, 0.68f, 0.9f, 1.4f, 0.08f, 0.35f);
+                break;
+            default:
+        }
+        m.pop();
+    }
+
+    private void car(Mesh m, Level l, Level.Prop p) {
+        m.color(0.13f, 0.13f, 0.15f);
+        for (int i = 0; i < 4; i++) {
+            m.push(); m.move(i < 2 ? -1.3f : 1.35f, 0.34f, i % 2 == 0 ? -0.8f : 0.8f); m.rotX(1.5707964f);
+            m.prism(0, -0.12f, 0.12f, 0, 0.35f, 0.35f, 10); m.pop();
+        }
+        m.color(p.r, p.g, p.bl);
+        m.box(0, 0.62f, 0, 4.2f, 0.42f, 1.75f);          // кузов
+        m.box(-1.5f, 0.88f, 0, 1.2f, 0.16f, 1.6f);       // капот
+        m.taper(-0.35f, 1.27f, 0, 1.7f, 0.68f, 1.6f, 0.8f); // кабина
+        m.box(1.3f, 0.94f, -0.8f, 1.6f, 0.26f, 0.12f); m.box(1.3f, 0.94f, 0.8f, 1.6f, 0.26f, 0.12f); m.box(2.04f, 0.94f, 0, 0.12f, 0.26f, 1.7f);
+        m.color(0.16f, 0.22f, 0.27f);
+        m.taper(-0.35f, 1.26f, 0, 1.76f, 0.44f, 1.35f, 0.83f); m.taper(-0.35f, 1.26f, 0, 1.35f, 0.44f, 1.66f, 0.83f);
+        m.color(0.25f, 0.25f, 0.27f); m.box(-2.1f, 0.5f, 0, 0.12f, 0.2f, 1.6f); m.box(2.12f, 0.5f, 0, 0.08f, 0.2f, 1.6f);
+        m.color(0.92f, 0.90f, 0.78f); m.box(-2.11f, 0.72f, -0.62f, 0.06f, 0.14f, 0.26f); m.box(-2.11f, 0.72f, 0.62f, 0.06f, 0.14f, 0.26f);
+        float a = p.rot == 0 ? 2.1f : 0.88f, b = p.rot == 0 ? 0.88f : 2.1f;
+        castBox(l, p.x - a, 0, p.z - b, p.x + a, 0.95f, p.z + b);
+        castBox(l, p.x - 0.8f, 0.9f, p.z - 0.8f, p.x + 0.8f, 1.6f, p.z + 0.8f);
+    }
+
+    // ------------------------------------------------------------ тени от солнца на землю
+
+    /** Точки тени {x, z}; их выпуклая оболочка и есть тень выпуклой фигуры. */
+    private final java.util.ArrayList<float[]> hull = new java.util.ArrayList<>();
+
+    /** Солнце то же, что в Shaders.WORLD_V: (0.42, 0.72, 0.55). */
+    private void cast(float x, float y, float z) { hull.add(new float[]{x - y * 0.5833f, z - y * 0.7639f}); }
+
+    private void boxShadow(Level l, Game.Box b) {
+        if (b.kind != 3) castBox(l, b.x0, b.y0, b.z0, b.x1, b.h, b.z1);
+    }
+
+    private void castBox(Level l, float x0, float y0, float z0, float x1, float y1, float z1) {
+        hull.clear();
+        y0 = Math.max(0, y0);
+        for (int i = 0; i < 8; i++) cast((i & 1) == 0 ? x0 : x1, (i & 2) == 0 ? y0 : y1, (i & 4) == 0 ? z0 : z1);
+        fan(l);
+    }
+
+    private void cone(Level l, float x, float z, float r, float y0, float y1) {
+        hull.clear();
+        for (int i = 0; i < 9; i++) {
+            float a = i * 0.698f, c = (float) Math.cos(a) * r, s = (float) Math.sin(a) * r;
+            cast(x + c, y0 + (y1 - y0) * 0.15f, z + s);
+            cast(x + c * 0.3f, y0 + (y1 - y0) * 0.85f, z + s * 0.3f);
+        }
+        fan(l);
+    }
+
+    private void fan(Level l) {
+        java.util.Collections.sort(hull, new java.util.Comparator<float[]>() {
+            @Override public int compare(float[] a, float[] b) { return a[0] != b[0] ? Float.compare(a[0], b[0]) : Float.compare(a[1], b[1]); }
+        });
+        int n = hull.size(), k = 0;
+        float[][] h = new float[n * 2 + 1][];
+        for (int pass = 0; pass < 2; pass++) { // нижняя и верхняя половины оболочки
+            int base = k;
+            for (int i = 0; i < n; i++) {
+                float[] p = hull.get(pass == 0 ? i : n - 1 - i);
+                while (k >= base + 2 && (h[k - 1][0] - h[k - 2][0]) * (p[1] - h[k - 2][1]) - (h[k - 1][1] - h[k - 2][1]) * (p[0] - h[k - 2][0]) <= 0) k--;
+                h[k++] = p;
+            }
+            k--; // последняя точка половины — первая следующей
+        }
+        for (int i = 1; i + 1 < k; i++)
+            groundShadows.flat(h[0][0], h[0][1], h[i][0], h[i][1], h[i + 1][0], h[i + 1][1], 0.045f, l.look.shadow);
+    }
+
     // ------------------------------------------------------------ кадр
 
     void frame(Game g, float aspect) {
         camera(g, aspect);
         actors.clear(); weapon.clear(); shadows.clear(); glows.clear(); weaponGlows.clear();
 
-        for (int i = 0; i < g.boxes.size(); i++) {
-            Game.Box b = g.boxes.get(i);
-            shadows.shadow((b.x0 + b.x1) / 2 - 0.3f, (b.z0 + b.z1) / 2 - 0.4f,
-                    (b.x1 - b.x0) * 0.95f + 0.2f, (b.z1 - b.z0) * 0.95f + 0.2f, 0.85f);
-        }
         if (g.state != Game.OVER) {
             if (g.thirdPerson) {
                 float dx = cam[0] - g.px, dy = cam[1] - 1.3f, dz = cam[2] - g.pz;
@@ -142,7 +363,7 @@ final class Scene {
         // вверх = вправо x вперёд
         ux = -rz * f[1]; uy = rz * f[0] - rx * f[2]; uz = rx * f[1];
         float t = (float) Math.tan((g.thirdPerson ? 60 : 68) * Math.PI / 360);
-        float sx = 1 / (t * aspect), sy = 1 / t, near = 0.12f, far = 160f;
+        float sx = 1 / (t * aspect), sy = 1 / t, near = 0.12f, far = 420f;
         float a = (far + near) / (near - far), b = 2 * far * near / (near - far);
         float dr = -(rx * cam[0] + rz * cam[2]), du = -(ux * cam[0] + uy * cam[1] + uz * cam[2]);
         float df = f[0] * cam[0] + f[1] * cam[1] + f[2] * cam[2]; // z вида = -(вперёд . p) + df

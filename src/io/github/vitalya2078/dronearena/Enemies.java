@@ -37,6 +37,10 @@ public final class Enemies {
         public float yaw, aware, lastX, lastZ, modeT, walk, reactT;
         public int mode, routeIdx, burst;
         public float[] route;
+        // Обход домов: путь, текущая точка, цель пути, время до пересчёта.
+        float[] path;
+        int pathI;
+        float pathX, pathZ, pathT;
         public boolean heavy() { return type == HEAVY; }
         public boolean soldier() { return type == SOLDIER; }
         public float radius() { return type == HEAVY ? 1.0f : (type == DIVER ? 0.55f : (type == SOLDIER ? 0.75f : 0.7f)); }
@@ -79,10 +83,12 @@ public final class Enemies {
 
     /** Состав волны n: больше врагов, с 3-й волны броненосцы, с 2-й камикадзе. */
     void startWave(int wave) {
-        // Солдаты выходят на маршруты сразу, дроны прилетают по одному.
-        int soldiers = Math.min(2 + wave, 8);
-        for (int i = 0; i < soldiers; i++) addSoldier(routes.get(i % routes.size()), i);
-        toSpawnScout = Math.min(1 + wave, 12);
+        if (g.level.id == Level.ISLAND) { // на острове только солдаты, сразу на маршрутах
+            int soldiers = Math.min(4 + 2 * wave, 14);
+            for (int i = 0; i < soldiers; i++) addSoldier(routes.get((i + wave - 1) % routes.size()), i);
+            return;
+        }
+        toSpawnScout = Math.min(3 + 2 * wave, 22);
         toSpawnHeavy = wave >= 3 ? Math.min((wave - 1) / 2, 6) : 0;
         toSpawnDiver = wave >= 2 ? Math.min(wave - 1, 8) : 0;
         spawnT = 0.5f;
@@ -100,7 +106,7 @@ public final class Enemies {
 
     boolean waveDone() { return toSpawn() == 0 && drones.isEmpty(); }
 
-    int aliveLimit() { return Math.min(4 + g.wave / 2, 10); }
+    int aliveLimit() { return Math.min(6 + g.wave / 2, 12); }
 
     int flyingCount() {
         int n = 0;
@@ -112,13 +118,14 @@ public final class Enemies {
     public Drone addSoldier(float[] route, int start) {
         Drone d = make(SOLDIER, g.wave);
         d.route = route;
+        float away = g.level.id == Level.ISLAND ? 25 * 25 : 144;
         int pts = route.length / 2;
         d.routeIdx = (start * 2 + 1) % pts;
         // Не ставим солдата прямо возле игрока.
         for (int k = 0; k < pts; k++) {
             int i = (d.routeIdx + k) % pts;
             float dx = route[i * 2] - g.px, dz = route[i * 2 + 1] - g.pz;
-            if (dx * dx + dz * dz > 144) { d.routeIdx = i; break; }
+            if (dx * dx + dz * dz > away) { d.routeIdx = i; break; }
         }
         d.x = route[d.routeIdx * 2];
         d.z = route[d.routeIdx * 2 + 1];
@@ -375,8 +382,34 @@ public final class Enemies {
         g.shots.add(s);
     }
 
+    private float stepX, stepZ;
+
+    /** Куда шагать, чтобы дойти до цели в обход домов: прямо или к дальней видимой точке пути. */
+    private void around(Drone d, float tx, float tz, float dt) {
+        Nav nav = g.level.nav;
+        stepX = tx; stepZ = tz;
+        d.pathT -= dt;
+        if (d.path == null && d.pathT <= 0 && nav.clear(d.x, d.z, tx, tz)) return;
+        if (d.pathT <= 0 || sq(tx - d.pathX, tz - d.pathZ) > 4f) {
+            d.path = nav.path(d.x, d.z, tx, tz);
+            d.pathI = 0; d.pathX = tx; d.pathZ = tz;
+            d.pathT = 1.5f + rnd.nextFloat(); // вразнобой, чтобы не считать всех в одном кадре
+        }
+        if (d.path == null) return;
+        int last = d.path.length / 2 - 1;
+        while (d.pathI < last && sq(d.path[d.pathI * 2] - d.x, d.path[d.pathI * 2 + 1] - d.z) < 0.16f) d.pathI++;
+        for (int k = 0; k < 6 && d.pathI < last
+                && nav.clear(d.x, d.z, d.path[d.pathI * 2 + 2], d.path[d.pathI * 2 + 3]); k++) d.pathI++;
+        if (d.pathI >= last) { d.path = null; d.pathT = 0; return; }
+        stepX = d.path[d.pathI * 2]; stepZ = d.path[d.pathI * 2 + 1];
+    }
+
     /** Шаг к точке с поворотом лицом по ходу; возвращает фактическую скорость. */
     private float moveTo(Drone d, float tx, float tz, float speed, float dt) {
+        if (g.level.nav != null) {
+            around(d, tx, tz, dt);
+            tx = stepX; tz = stepZ;
+        }
         float dx = tx - d.x, dz = tz - d.z;
         float dist = (float) Math.sqrt(dx * dx + dz * dz);
         if (dist < 0.05f) return 0;
@@ -407,21 +440,30 @@ public final class Enemies {
             if (j == i) continue;
             Drone o = drones.get(j);
             float ox = d.x - o.x, oz = d.z - o.z, o2 = ox * ox + oz * oz;
+            if (d.type == SOLDIER && g.level.nav != null) { // держатся ближе и обходят встречного сбоку
+                if (o2 < 1.7f && o2 > 1e-6f) {
+                    float k = (1.7f - o2) * 1.1f;
+                    sepX += (ox - oz) * k; sepZ += (oz + ox) * k;
+                }
+                continue;
+            }
             if (o2 < 4f && o2 > 1e-6f) { float k = (4f - o2) * 0.8f; sepX += ox * k; sepZ += oz * k; }
         }
     }
 
+    private final float[] pos = new float[2];
+
     private void clampToArena(Drone d) {
-        float lim = Game.ARENA - 1.2f;
-        d.x = Game.clamp(d.x, -lim, lim);
-        d.z = Game.clamp(d.z, -lim, lim);
+        pos[0] = d.x; pos[1] = d.z;
+        g.level.clamp(pos, 1.2f);
+        d.x = pos[0]; d.z = pos[1];
     }
 
     private void keepOutOfBoxes(Drone d) {
-        float r = d.radius();
+        float r = d.type == SOLDIER ? 0.45f : d.radius(); // солдат проходит в двери
         for (int k = 0; k < g.boxes.size(); k++) {
             Game.Box b = g.boxes.get(k);
-            if (d.y > b.h + r) continue;
+            if (d.y > b.h + r || b.y0 > d.y + 0.85f) continue;
             if (d.x > b.x0 - r && d.x < b.x1 + r && d.z > b.z0 - r && d.z < b.z1 + r) {
                 float l = d.x - (b.x0 - r), rr = (b.x1 + r) - d.x, t = d.z - (b.z0 - r), bt = (b.z1 + r) - d.z;
                 float m = Math.min(Math.min(l, rr), Math.min(t, bt));

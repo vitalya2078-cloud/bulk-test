@@ -14,7 +14,7 @@ public final class LogicTest {
 
     static void joystick() {
         Controls c = ctl(); Game g = started();
-        c.down(0, 300, 700, true);
+        c.down(0, 300, 700, Game.PLAYING);
         c.move(0, 300, 300); // вперёд до упора
         ok(Math.abs(c.moveY - 1) < 1e-3 && Math.abs(c.moveX) < 1e-3, "джойстик вперёд");
         float z = g.pz; c.step(g, 0.05f);
@@ -28,7 +28,7 @@ public final class LogicTest {
 
     static void look() {
         Controls c = ctl(); Game g = started();
-        c.down(3, 1100, 400, true); c.move(3, 1200, 350); c.step(g, 0.016f);
+        c.down(3, 1100, 400, Game.PLAYING); c.move(3, 1200, 350); c.step(g, 0.016f);
         ok(g.yaw < 0, "свайп вправо поворачивает направо");
         ok(g.pitch > 0, "свайп вверх поднимает взгляд");
         float y = g.yaw; c.step(g, 0.016f);
@@ -38,25 +38,25 @@ public final class LogicTest {
 
     static void fireAndLook() {
         Controls c = ctl(); Game g = started();
-        c.down(0, 300, 700, true); c.move(0, 300, 500);
-        c.down(1, c.fireX, c.fireY, true);
+        c.down(0, 300, 700, Game.PLAYING); c.move(0, 300, 500);
+        c.down(1, c.fireX, c.fireY, Game.PLAYING);
         c.move(1, c.fireX - 80, c.fireY); c.step(g, 0.016f);
         ok(!g.shots.isEmpty(), "огонь стреляет");
         ok(g.yaw > 0 && c.moveY > 0, "бег, огонь и камера одновременно");
         c.up(1); ok(!c.firing() && c.stickOn, "отпустил огонь, джойстик жив");
         Controls q = ctl(); Game h = started();
-        q.down(1, q.fireX, q.fireY, true); q.up(1); q.step(h, 0.016f);
+        q.down(1, q.fireX, q.fireY, Game.PLAYING); q.up(1); q.step(h, 0.016f);
         ok(h.shots.size() == 1, "короткий тычок даёт выстрел");
     }
 
     static void viewAndPause() {
         Controls c = ctl(); Game g = started();
-        c.down(0, c.viewX, c.viewY, true); c.up(0); c.step(g, 0.016f);
+        c.down(0, c.viewX, c.viewY, Game.PLAYING); c.up(0); c.step(g, 0.016f);
         ok(!g.thirdPerson, "кнопка вида переключает");
         float t = g.time;
-        c.down(0, c.pauseX, c.pauseY, true); c.step(g, 0.016f);
+        c.down(0, c.pauseX, c.pauseY, Game.PLAYING); c.step(g, 0.016f);
         ok(c.isPaused() && g.time == t, "на паузе время стоит");
-        c.down(0, 1000, 500, true); c.step(g, 0.016f);
+        c.down(0, 1000, 500, Game.PLAYING); c.step(g, 0.016f);
         ok(!c.isPaused() && g.time > t, "касание снимает с паузы");
     }
 
@@ -84,13 +84,14 @@ public final class LogicTest {
 
     /** Все грани фигур смотрят наружу, иначе их съест отсечение. */
     static void winding() {
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < 5; k++) {
             Mesh m = new Mesh();
             m.move(3, 1, -2); m.rotY(0.7f); m.rotX(0.4f); m.rotZ(-0.3f);
             if (k == 0) m.box(0, 0, 0, 1, 2, 3);
             if (k == 1) m.taper(0, 0, 0, 1, 1, 1, 0.5f);
             if (k == 2) m.prism(0, -1, 1, 0, 1, 0.5f, 8);
             if (k == 3) m.ball(0, 0, 0, 1, 10);
+            if (k == 4) m.gable(0, -0.5f, 0, 3, 1.5f, 2);
             for (int i = 0; i < m.size; i += Mesh.STRIDE) {
                 float d = (m.v[i] - 3) * m.v[i + 3] + (m.v[i + 1] - 1) * m.v[i + 4] + (m.v[i + 2] + 2) * m.v[i + 5];
                 ok(d > 0, "грань наружу, фигура " + k);
@@ -131,12 +132,16 @@ public final class LogicTest {
     static void taps() {
         Controls c = ctl(); Game g = new Game(1);
         c.step(g, 0.016f); ok(g.state == Game.MENU, "сначала заставка");
-        c.down(0, 500, 500, false); c.step(g, 0.016f);
-        ok(g.state == Game.PLAYING && !c.stickOn, "касание начинает бой");
+        c.down(0, 10, 10, g.state); c.step(g, 0.016f); ok(g.state == Game.MENU, "мимо карточек ничего не происходит");
+        c.down(0, c.arenaX, c.cardY, g.state); c.step(g, 0.016f);
+        ok(g.state == Game.PLAYING && g.level.id == Level.ARENA && !c.stickOn, "карточка начинает арену");
+        c.pause(); c.down(0, c.menuX, c.menuY, g.state); c.step(g, 0.016f); ok(g.state == Game.MENU && !c.isPaused(), "с паузы в меню");
+        c.down(0, c.islandX, c.cardY, g.state); c.step(g, 0.016f);
+        ok(g.state == Game.PLAYING && g.level.id == Level.ISLAND && g.pz > 60, "карточка начинает остров, старт на причале");
         g.damagePlayer(1000); ok(g.state == Game.OVER, "поражение");
-        c.down(0, 500, 500, false); c.step(g, 0.016f); ok(g.state == Game.OVER, "случайное касание не перезапускает");
+        c.down(0, 500, 500, g.state); c.step(g, 0.016f); ok(g.state == Game.OVER, "случайное касание не перезапускает");
         for (int i = 0; i < 80; i++) c.step(g, 0.016f);
-        c.down(0, 500, 500, false); c.step(g, 0.016f);
-        ok(g.state == Game.PLAYING && g.hp == Game.MAX_HP && g.score == 0, "новая игра с нуля");
+        c.down(0, 500, 500, g.state); c.step(g, 0.016f);
+        ok(g.state == Game.PLAYING && g.level.id == Level.ISLAND && g.hp == Game.MAX_HP && g.score == 0, "новая игра с нуля");
     }
 }

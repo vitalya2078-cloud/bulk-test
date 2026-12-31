@@ -28,6 +28,12 @@ public final class Preview implements Hud.Pen {
         float w = (float) g.getFontMetrics().getStringBounds(s, g).getWidth();
         g.drawString(s, x - (al == 0 ? w / 2 : al > 0 ? w : 0), y);
     }
+    public void poly(float[] xy, int n, int k) {
+        Path2D.Float f = new Path2D.Float();
+        f.moveTo(xy[0], xy[1]);
+        for (int i = 2; i < n; i += 2) f.lineTo(xy[i], xy[i + 1]);
+        g.setColor(new Color(k, true)); g.fill(f);
+    }
     public void vignette(float w, float h, int k) {
         Color c = new Color(k, true), z = new Color(k & 0xFFFFFF, true);
         g.setPaint(new RadialGradientPaint(w / 2, h / 2, w * 0.6f, new float[]{0, 0.35f, 1}, new Color[]{z, z, c}));
@@ -42,12 +48,31 @@ public final class Preview implements Hud.Pen {
         }
     }
 
+    /** Кадры острова: x, z, взгляд, вверх-вниз, вид, где солдат. */
+    static void island(Game g, int k) {
+        float[][] v = {{0, 82, 0, 0.05f, 3}, {-6, 1.5f, -1.45f, 0, 3}, {20, 1, 1.75f, 0.03f, 1}, {-34, -13, 2.75f, -0.04f, 1},
+            {40, 58, 0.45f, 0.1f, 3}, {1, 20, 0.35f, 0.02f, 3}, {-8, 25, 2.2f, 0.05f, 3}};
+        g.startOn(Level.ISLAND);
+        for (int i = 0; i < 300; i++) g.update(1 / 60f, 0, 0, 0, 0, false);
+        g.px = v[k][0]; g.pz = v[k][1]; g.yaw = v[k][2]; g.pitch = v[k][3]; g.thirdPerson = v[k][4] == 3; g.hp = 100 - k * 9; g.score = k * 40;
+        if (k == 1 || k == 2 || k == 5) {
+            float s = (float) -Math.sin(g.yaw), c = (float) -Math.cos(g.yaw);
+            for (int i = 0; i < 2; i++) {
+                Enemies.Drone d = g.drones.get(i);
+                d.x = g.px + s * (9 + i * 6) - c * (i * 2.2f - 0.6f); d.z = g.pz + c * (9 + i * 6) + s * (i * 2.2f - 0.6f);
+                d.yaw = g.yaw + 3.1f; d.mode = i == 0 ? Enemies.ALERT : Enemies.SUSPICIOUS; d.lastX = g.px; d.lastZ = g.pz;
+            }
+        }
+        if (k == 6) { g.damagePlayer(999); for (int i = 0; i < 70; i++) g.update(0.016f, 0, 0, 0, 0, false); }
+    }
+
     public static void main(String[] a) throws Exception {
         File out = new File(a[0]); out.mkdirs();
-        String[] names = {"menu", "third", "first", "wall", "pause", "over"};
+        String[] names = {"menu", "third", "first", "wall", "pause", "over", "i-pier", "i-street", "i-first", "i-house", "i-shore", "i-square", "i-over"};
         for (int k = 0; k < names.length; k++) {
-            Game g = new Game(5); Controls c = new Controls(); c.resize(W, H); g.best = 480;
-            if (k == 0) for (int i = 0; i < 60; i++) g.update(0.016f, 0, 0, 0, 0, false);
+            Game g = new Game(5); Controls c = new Controls(); c.resize(W, H); g.bests[0] = g.best = 480;
+            if (k == 0) { g.openMenu(Level.ISLAND); for (int i = 0; i < 60; i++) g.update(0.016f, 0, 0, 0, 0, false); }
+            else if (k >= 6) island(g, k - 6);
             else {
                 g.tap(); g.wave = 4; g.stateT = 5; g.score = 340; g.clearSpawnsForTest();
                 Enemies.Drone h = g.enemies.addForTest(-3, 2.6f, -6, Enemies.HEAVY);
@@ -57,7 +82,7 @@ public final class Preview implements Hud.Pen {
                 g.thirdPerson = k != 2;
                 if (k == 3) { g.px = -8; g.pz = 21; }
                 aim(g, h);
-                c.down(0, 260, 520, true); c.move(0, 300, 430); c.down(1, c.fireX, c.fireY, true);
+                c.down(0, 260, 520, Game.PLAYING); c.move(0, 300, 430); c.down(1, c.fireX, c.fireY, Game.PLAYING);
                 for (int i = 0; i < 28; i++) c.step(g, 0.016f);
                 if (k == 2) g.hp = 28;
                 Game.Shot s = new Game.Shot(); s.x = 0.8f; s.y = 1.6f; s.z = -1; s.dx = 1; s.enemy = true; s.life = 1; g.shots.add(s);

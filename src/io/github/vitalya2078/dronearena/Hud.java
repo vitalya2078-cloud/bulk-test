@@ -9,6 +9,8 @@ final class Hud {
         void line(float x0, float y0, float x1, float y1, float width, int argb);
         /** align: -1 слева, 0 по центру, 1 справа; y — базовая линия. */
         void text(String s, float x, float y, float size, int argb, int align, boolean bold);
+        /** Залитый многоугольник: n чисел x,y подряд. */
+        void poly(float[] xy, int n, int argb);
         /** Цвет по краям экрана, прозрачный в середине. */
         void vignette(float w, float h, int argb);
     }
@@ -18,24 +20,27 @@ final class Hud {
 
     static void draw(Pen p, Game g, Controls c) {
         float w = c.w, h = c.h, u = h / 100f;
-        if (g.state == Game.MENU) { menu(p, g, w, h, u); return; }
+        if (g.state == Game.MENU) { menu(p, g, c, w, h, u); return; }
         if (g.damageFlash > 0) p.vignette(w, h, alpha(RED, g.damageFlash * 0.65f));
-        if (g.state == Game.OVER) { over(p, g, w, h, u); return; }
+        if (g.state == Game.OVER) { over(p, g, c, w, h, u); return; }
 
         if (g.hp <= 30) p.vignette(w, h, alpha(RED, 0.22f + 0.1f * (float) Math.sin(g.time * 6)));
+        boolean island = g.level.id == Level.ISLAND;
         status(p, g, w, u);
+        if (island) map(p, g, u * 18, u * 32, u * 13);
         if (c.isPaused()) {
             p.rect(0, 0, w, h, 0, 0x99080A16);
             p.text("ПАУЗА", w / 2, h * 0.48f, u * 13, WHITE, 0, true);
             p.text("Коснись экрана, чтобы продолжить", w / 2, h * 0.60f, u * 5, DIM, 0, false);
+            menuButton(p, c, u);
             return;
         }
         crosshair(p, g, w / 2, h / 2, u);
         buttons(p, g, c, u);
         if (g.state == Game.BETWEEN) {
-            banner(p, "ВОЛНА " + g.wave + " ОТБИТА", "+" + 50 * g.wave + " очков", w, h, u, 1);
-        } else if (g.stateT < 2) {
-            banner(p, "ВОЛНА " + g.wave, "Сбей всех дронов", w, h, u, Math.min(1, (2 - g.stateT) * 2));
+            banner(p, island ? "ГОРОДОК ЗАЧИЩЕН" : "ВОЛНА " + g.wave + " ОТБИТА", "+" + 50 * g.wave + (island ? " очков, скоро новый патруль" : " очков"), w, h, u, 1);
+        } else if (g.stateT < 3) {
+            banner(p, island ? "ПАТРУЛЬ " + g.wave : "ВОЛНА " + g.wave, island ? "Солдаты стреляют, только когда заметят" : "Сбей всех дронов", w, h, u, Math.min(1, (3 - g.stateT) * 2));
         }
     }
 
@@ -45,10 +50,56 @@ final class Hud {
         p.rect(x, y, x + bw, y + u * 5, u * 2.5f, GLASS);
         float f = bw * g.hp / Game.MAX_HP;
         if (g.hp > 0) p.rect(x, y, x + Math.max(f, u * 5), y + u * 5, u * 2.5f, col);
-        p.text(g.hp + "", x + bw + u * 2.5f, y + u * 4.4f, u * 5.4f, WHITE, -1, true);
+        shaded(p, g.hp + "", x + bw + u * 2.5f, y + u * 4.4f, u * 5.4f, WHITE, -1, u);
         p.rect(x, y + u * 7, x + bw, y + u * 13.4f, u * 2, GLASS);
-        p.text("Волна " + g.wave + "   Дронов: " + g.remaining(), x + u * 2, y + u * 11.7f, u * 4.4f, WHITE, -1, false);
-        p.text(g.score + "", w / 2, u * 10.5f, u * 8.5f, WHITE, 0, true);
+        p.text(g.level.id == Level.ISLAND ? "Патруль " + g.wave + "   Солдат: " + g.remaining() : "Волна " + g.wave + "   Дронов: " + g.remaining(), x + u * 2, y + u * 11.7f, u * 4.4f, WHITE, -1, false);
+        shaded(p, g.score + "", w / 2, u * 10.5f, u * 8.5f, WHITE, 0, u);
+    }
+
+    /** Текст с тенью: читается и на облаках, и на ночном небе. */
+    private static void shaded(Pen p, String s, float x, float y, float size, int argb, int align, float u) {
+        p.text(s, x + u * 0.35f, y + u * 0.35f, size, 0x99101628, align, true);
+        p.text(s, x, y, size, argb, align, true);
+    }
+
+    private static final float[] SHORE = new float[96], PTS = new float[96];
+    static { // берег острова, один раз
+        for (int i = 0; i < 48; i++) {
+            double a = Math.PI * 2 * i / 48;
+            SHORE[i * 2] = (float) Math.cos(a) * Level.shore(a); SHORE[i * 2 + 1] = (float) Math.sin(a) * Level.shore(a);
+        }
+    }
+
+    /** Мини-карта: север сверху, видны дома, игрок и солдаты, которые что-то заметили. */
+    private static void map(Pen p, Game g, float cx, float cy, float r) {
+        float k = r / 92;
+        p.circle(cx, cy, r, 0x8C1B4A66);
+        for (int i = 0; i < 96; i += 2) { PTS[i] = cx + SHORE[i] * k; PTS[i + 1] = cy + SHORE[i + 1] * k; }
+        p.poly(PTS, 96, 0xB37FA05A);
+        p.rect(cx - 48 * k, cy - 3.5f * k, cx + 48 * k, cy + 3.5f * k, 0, 0xB3D8CDB2);
+        p.rect(cx - 3 * k, cy - 43 * k, cx + 3 * k, cy + 90 * k, 0, 0xB3D8CDB2);
+        java.util.ArrayList<float[]> hs = g.level.houses;
+        for (int i = 0; i < hs.size(); i++) {
+            float[] q = hs.get(i);
+            p.rect(cx + q[0] * k, cy + q[1] * k, cx + q[2] * k, cy + q[3] * k, 0, 0xE6503A36);
+        }
+        p.circle(cx + 45 * k, cy + 36 * k, r * 0.045f, WHITE); // маяк
+        p.ring(cx, cy, r, r * 0.05f, 0x99FFFFFF);
+        for (int i = g.drones.size() - 1; i >= 0; i--) {
+            Enemies.Drone d = i < g.drones.size() ? g.drones.get(i) : null;
+            if (d != null && d.mode != Enemies.PATROL)
+                p.circle(cx + d.x * k, cy + d.z * k, r * 0.06f, d.mode == Enemies.ALERT ? RED : ORANGE);
+        }
+        float s = (float) Math.sin(g.yaw), c = (float) Math.cos(g.yaw), x = cx + g.px * k, y = cy + g.pz * k, a = r * 0.13f;
+        PTS[0] = x - s * a; PTS[1] = y - c * a;
+        PTS[2] = x + s * a * 0.6f - c * a * 0.6f; PTS[3] = y + c * a * 0.6f + s * a * 0.6f;
+        PTS[4] = x + s * a * 0.6f + c * a * 0.6f; PTS[5] = y + c * a * 0.6f - s * a * 0.6f;
+        p.poly(PTS, 6, WHITE);
+    }
+
+    private static void menuButton(Pen p, Controls c, float u) {
+        p.rect(c.menuX - c.menuW / 2, c.menuY - c.menuH / 2, c.menuX + c.menuW / 2, c.menuY + c.menuH / 2, u * 3, 0xCC232A48);
+        p.text("Выйти в меню", c.menuX, c.menuY + u * 1.8f, u * 5, WHITE, 0, true);
     }
 
     private static void crosshair(Pen p, Game g, float x, float y, float u) {
@@ -92,28 +143,44 @@ final class Hud {
     }
 
     private static void banner(Pen p, String big, String small, float w, float h, float u, float a) {
+        p.rect(w / 2 - u * 52, h * 0.18f, w / 2 + u * 52, h * 0.38f, u * 4, alpha(0x99101628, a));
         p.text(big, w / 2, h * 0.28f, u * 9, alpha(WHITE, a), 0, true);
         p.text(small, w / 2, h * 0.35f, u * 4.6f, alpha(ORANGE, a), 0, true);
     }
 
-    private static void menu(Pen p, Game g, float w, float h, float u) {
+    private static void menu(Pen p, Game g, Controls c, float w, float h, float u) {
         p.vignette(w, h, 0xD9080A16);
-        p.text("ДРОН-АРЕНА", w / 2, h * 0.25f, u * 16, WHITE, 0, true);
+        shaded(p, "ДРОН-АРЕНА", w / 2, h * 0.25f, u * 16, WHITE, 0, u);
         p.rect(w / 2 - u * 14, h * 0.29f, w / 2 + u * 14, h * 0.30f, 0, ORANGE);
-        p.rect(w / 2 - u * 52, h * 0.79f, w / 2 + u * 52, h * 0.955f, u * 4, 0x8C0E1020);
-        float k = 0.65f + 0.35f * (float) Math.sin(g.time * 3);
-        p.text("Коснись экрана, чтобы начать", w / 2, h * 0.86f, u * 6, alpha(WHITE, k), 0, true);
-        p.text("Слева джойстик, справа свайп — камера", w / 2, h * 0.93f, u * 4, DIM, 0, false);
-        if (g.best > 0) p.text("Рекорд: " + g.best, w / 2, h * 0.37f, u * 5, CYAN, 0, true);
+        shaded(p, "Выбери, где сражаться", w / 2, h * 0.39f, u * 5.2f, WHITE, 0, u);
+        card(p, c, c.islandX, "ОСТРОВ", "Заброшенный городок,", "солдаты в патруле", g.bests[Level.ISLAND], 0xE61E6B7D, u);
+        card(p, c, c.arenaX, "АРЕНА", "Волны дронов", "до последнего", g.bests[Level.ARENA], 0xE66B3A78, u);
+        p.rect(w / 2 - u * 42, h * 0.89f, w / 2 + u * 42, h * 0.965f, u * 2, 0x99101628);
+        p.text("Слева джойстик, справа свайп — камера", w / 2, h * 0.94f, u * 4, WHITE, 0, false);
     }
 
-    private static void over(Pen p, Game g, float w, float h, float u) {
+    private static void card(Pen p, Controls c, float x, String name, String l1, String l2, int best, int argb, float u) {
+        float x0 = x - c.cardW / 2, y0 = c.cardY - c.cardH / 2, y1 = c.cardY + c.cardH / 2;
+        p.rect(x0, y0, x + c.cardW / 2, y1, u * 4, argb);
+        p.rect(x0 + u * 5, y0 + u * 15, x0 + u * 15, y0 + u * 15.8f, 0, ORANGE);
+        p.text(name, x0 + u * 5, y0 + u * 12, u * 9, WHITE, -1, true);
+        p.text(l1, x0 + u * 5, y0 + u * 21.5f, u * 4.4f, WHITE, -1, false);
+        p.text(l2, x0 + u * 5, y0 + u * 26.5f, u * 4.4f, WHITE, -1, false);
+        p.text(best > 0 ? "Рекорд: " + best : "Рекорда пока нет", x0 + u * 5, y1 - u * 3.2f, u * 4, 0xFFFFD9A8, -1, true);
+    }
+
+    private static void over(Pen p, Game g, Controls c, float w, float h, float u) {
+        boolean island = g.level.id == Level.ISLAND;
         p.rect(0, 0, w, h, 0, 0x8C080A16);
-        p.text("АРЕНА ПАЛА", w / 2, h * 0.30f, u * 13, WHITE, 0, true);
-        p.text("Очки: " + g.score, w / 2, h * 0.46f, u * 8, ORANGE, 0, true);
-        p.text("Волна " + g.wave + ", сбито дронов: " + g.kills, w / 2, h * 0.56f, u * 5, DIM, 0, false);
-        p.text(g.newBest ? "Новый рекорд!" : "Рекорд: " + g.best, w / 2, h * 0.65f, u * 5, CYAN, 0, true);
-        if (g.stateT > 1) p.text("Коснись, чтобы сыграть ещё", w / 2, h * 0.84f, u * 6, WHITE, 0, true);
+        p.text(island ? "ТЕБЯ НАШЛИ" : "АРЕНА ПАЛА", w / 2, h * 0.24f, u * 13, WHITE, 0, true);
+        p.text("Очки: " + g.score, w / 2, h * 0.38f, u * 8, ORANGE, 0, true);
+        p.text(island ? "Патруль " + g.wave + ", побеждено солдат: " + g.kills : "Волна " + g.wave + ", сбито дронов: " + g.kills,
+                w / 2, h * 0.47f, u * 5, DIM, 0, false);
+        p.text(g.newBest ? "Новый рекорд!" : "Рекорд: " + g.best, w / 2, h * 0.55f, u * 5, CYAN, 0, true);
+        if (g.stateT > 1) {
+            p.text("Коснись, чтобы сыграть ещё", w / 2, h * 0.67f, u * 6, WHITE, 0, true);
+            menuButton(p, c, u);
+        }
     }
 
     static int alpha(int argb, float a) {

@@ -26,12 +26,12 @@ public final class EnemiesTest {
         // Волны: состав растёт, камикадзе со 2-й волны, броненосцы с 3-й.
         Game g = new Game(1);
         g.start();
-        check(g.wave == 1 && g.remaining() == 5, "волна 1: три солдата и два разведчика");
+        check(g.wave == 1 && g.remaining() == 5, "арена, волна 1: пять разведчиков");
         int soldiers = 0;
         for (Enemies.Drone e : g.drones) if (e.soldier()) soldiers++;
-        check(soldiers == 3, "солдаты выходят на маршруты сразу");
+        check(soldiers == 0, "на арене только дроны");
         g.enemies.startWave(3);
-        check(g.enemies.toSpawn() == 4 + 1 + 2, "волна 3: 4 разведчика, 1 броненосец, 2 камикадзе");
+        check(g.enemies.toSpawn() == 9 + 1 + 2, "волна 3: 9 разведчиков, 1 броненосец, 2 камикадзе");
 
         // Спавн: враги появляются у края и не ближе 12 к игроку.
         g = new Game(2);

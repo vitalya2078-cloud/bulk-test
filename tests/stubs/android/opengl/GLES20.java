@@ -7,7 +7,7 @@ import java.util.regex.*;
 /** Вместо видеокарты записывает вызовы; tests/preview.mjs повторяет их в WebGL. */
 public final class GLES20 {
     public static final int GL_FALSE = 0, GL_TRUE = 1, GL_TRIANGLES = 4, GL_TRIANGLE_STRIP = 5, GL_ONE = 1, GL_SRC_ALPHA = 0x302,
-        GL_ONE_MINUS_SRC_ALPHA = 0x303, GL_CULL_FACE = 0xB44, GL_DEPTH_TEST = 0xB71, GL_BLEND = 0xBE2, GL_FLOAT = 0x1406,
+        GL_ONE_MINUS_SRC_ALPHA = 0x303, GL_CULL_FACE = 0xB44, GL_STENCIL_TEST = 0xB90, GL_EQUAL = 0x202, GL_KEEP = 0x1E00, GL_INCR = 0x1E02, GL_STENCIL_BUFFER_BIT = 0x400, GL_DEPTH_TEST = 0xB71, GL_BLEND = 0xBE2, GL_FLOAT = 0x1406,
         GL_DEPTH_BUFFER_BIT = 0x100, GL_COLOR_BUFFER_BIT = 0x4000, GL_ARRAY_BUFFER = 0x8892, GL_STREAM_DRAW = 0x88E0,
         GL_STATIC_DRAW = 0x88E4, GL_FRAGMENT_SHADER = 0x8B30, GL_VERTEX_SHADER = 0x8B31, GL_COMPILE_STATUS = 0x8B81, GL_LINK_STATUS = 0x8B82;
 
@@ -72,6 +72,8 @@ public final class GLES20 {
     public static void glDisable(int c) { rec("disable", c); }
     public static void glDepthMask(boolean b) { rec("depthMask", b); }
     public static void glBlendFunc(int a, int b) { rec("blend", a, b); }
+    public static void glStencilFunc(int f, int r, int m) { rec("stencilFunc", f, r, m); }
+    public static void glStencilOp(int a, int b, int c) { rec("stencilOp", a, b, c); }
     public static void glClear(int m) { rec("clear", m); }
     public static void glViewport(int x, int y, int w, int h) { rec("viewport", x, y, w, h); }
 }

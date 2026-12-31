@@ -23,7 +23,17 @@ final class Sprites {
         }
     }
 
+    /** Плоский треугольник на полу без размытия (тени от построек). */
+    void flat(float ax, float az, float bx, float bz, float cx, float cz, float y, float alpha) {
+        if (size + STRIDE * 3 > v.length) v = java.util.Arrays.copyOf(v, v.length * 2);
+        for (int i = 0; i < 3; i++) {
+            v[size++] = i == 0 ? ax : i == 1 ? bx : cx; v[size++] = y; v[size++] = i == 0 ? az : i == 1 ? bz : cz;
+            v[size++] = 0; v[size++] = 0;
+            v[size++] = 0; v[size++] = 0.02f; v[size++] = 0.06f; v[size++] = alpha;
+        }
+    }
+
     void shadow(float x, float z, float rx, float rz, float alpha) {
-        quad(x, 0.025f, z, rx, 0, 0, 0, 0, -rz, 0, 0, 0.02f, alpha);
+        quad(x, 0.058f, z, rx, 0, 0, 0, 0, -rz, 0, 0, 0.02f, alpha);
     }
 }

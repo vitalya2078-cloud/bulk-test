@@ -27,16 +27,30 @@ public final class Game {
     public static final float BETWEEN_TIME = 3f;
     public static final int MAX_PARTICLES = 320;
 
-    /** Препятствие: прямоугольник на полу высотой h. */
+    /** Препятствие: прямоугольный брусок от y0 до h. */
     public static final class Box {
-        public final float x0, z0, x1, z1, h;
-        public final int kind; // 0 колонна, 1 ящик
+        public final float x0, y0, z0, x1, z1, h;
+        /** 0 колонна, 1 ящик, 2 цветной брусок, 3 невидимое (рисует Level.Prop). */
+        public final int kind;
+        final float r, g, b;
+        final int pattern;
+        /** Стоит на полу: центр, размеры, высота. */
         Box(float cx, float cz, float sx, float sz, float h, int kind) {
             x0 = cx - sx / 2; x1 = cx + sx / 2; z0 = cz - sz / 2; z1 = cz + sz / 2;
-            this.h = h; this.kind = kind;
+            y0 = 0; this.h = h; this.kind = kind;
+            r = g = b = 1; pattern = 0;
+        }
+        Box(float x0, float y0, float z0, float x1, float y1, float z1, float[] c, int pattern) {
+            this.x0 = x0; this.y0 = y0; this.z0 = z0; this.x1 = x1; h = y1; this.z1 = z1;
+            kind = 2; r = c[0]; g = c[1]; b = c[2]; this.pattern = pattern;
+        }
+        /** Невидимое препятствие, которое может висеть в воздухе. */
+        Box(float x0, float y0, float z0, float x1, float y1, float z1) {
+            this.x0 = x0; this.y0 = y0; this.z0 = z0; this.x1 = x1; h = y1; this.z1 = z1;
+            kind = 3; r = g = b = 1; pattern = 0;
         }
         public boolean inside(float x, float y, float z, float pad) {
-            return x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad && y < h + pad && y > -pad;
+            return x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad && y < h + pad && y > y0 - pad;
         }
     }
 
@@ -54,7 +68,9 @@ public final class Game {
         public float x, z, t;
     }
 
-    public final ArrayList<Box> boxes = new ArrayList<>();
+    /** Текущая карта и её препятствия; меняются вместе в setLevel(). */
+    public volatile Level level;
+    public ArrayList<Box> boxes;
     /** Враги (зона Claude Duet, см. Enemies.java). */
     public final Enemies enemies;
     public final ArrayList<Enemies.Drone> drones;
@@ -69,6 +85,8 @@ public final class Game {
     public boolean thirdPerson = true;
     /** true, если прицел сейчас наведён на дрона (для цвета прицела). */
     public boolean aimOnEnemy;
+    /** Рекорды по картам: Level.ARENA, Level.ISLAND. */
+    public final int[] bests = new int[2];
     /** Последний счёт, побивший рекорд (чтобы HUD сохранил его). */
     public boolean newBest;
 
@@ -82,36 +100,44 @@ public final class Game {
         rnd = new Random(seed);
         enemies = new Enemies(this, seed * 31 + 7);
         drones = enemies.drones;
-        buildLevel();
+        setLevel(Level.create(Level.ARENA));
+        px = level.startX; pz = level.startZ;
         resetPlayer();
     }
 
-    private void buildLevel() {
-        // Четыре высокие колонны и укрытия-ящики. Расстановка симметричная,
-        // чтобы на арене всегда было где спрятаться.
-        float c = 8f;
-        boxes.add(new Box(-c, -c, 2f, 2f, 5f, 0));
-        boxes.add(new Box(c, -c, 2f, 2f, 5f, 0));
-        boxes.add(new Box(-c, c, 2f, 2f, 5f, 0));
-        boxes.add(new Box(c, c, 2f, 2f, 5f, 0));
-        boxes.add(new Box(0, -13, 4f, 1.2f, 1.3f, 1));
-        boxes.add(new Box(0, 13, 4f, 1.2f, 1.3f, 1));
-        boxes.add(new Box(-13, 0, 1.2f, 4f, 1.3f, 1));
-        boxes.add(new Box(13, 0, 1.2f, 4f, 1.3f, 1));
-        boxes.add(new Box(-4, 4, 1.6f, 1.6f, 1.6f, 1));
-        boxes.add(new Box(4, -4, 1.6f, 1.6f, 1.6f, 1));
-        boxes.add(new Box(16, 16, 2.5f, 2.5f, 2.2f, 1));
-        boxes.add(new Box(-16, -16, 2.5f, 2.5f, 2.2f, 1));
+    /** Загрузить карту (Level.ARENA или Level.ISLAND) и показать её на заставке. */
+    public void openMenu(int id) {
+        if (id != level.id) setLevel(Level.create(id));
+        clearAll();
+        resetPlayer();
+        px = level.menuX; pz = level.menuZ;
+        state = MENU;
+        stateT = 0;
     }
 
+    /** Начать новую игру на выбранной карте. */
+    public void startOn(int id) {
+        if (id != level.id) setLevel(Level.create(id));
+        start();
+    }
+
+    private void setLevel(Level l) {
+        level = l;
+        boxes = l.boxes;
+        if (!l.routes.isEmpty()) enemies.setRoutes(l.routes);
+        best = bests[l.id];
+    }
+
+    private void clearAll() { enemies.clear(); shots.clear(); particles.clear(); pickups.clear(); }
+
     private void resetPlayer() {
-        px = 0; pz = 6; yaw = 0; pitch = 0;
+        px = level.startX; pz = level.startZ; yaw = 0; pitch = 0;
         hp = MAX_HP;
     }
 
     /** Начать новую игру с первой волны. */
     public void start() {
-        enemies.clear(); shots.clear(); particles.clear(); pickups.clear();
+        clearAll();
         resetPlayer();
         score = 0; kills = 0; wave = 0; newBest = false;
         nextWave();
@@ -151,7 +177,7 @@ public final class Game {
         for (int i = 1; i <= 16; i++) {
             float t = i / 16f;
             float x = hx + (tx - hx) * t, y = hy + (ty - hy) * t, z = hz + (tz - hz) * t;
-            if (y < 0.25f || Math.abs(x) > ARENA - 0.3f || Math.abs(z) > ARENA - 0.3f || blocked(x, y, z, 0.25f)) break;
+            if (y < 0.25f || Math.abs(x) > level.half - 0.3f || Math.abs(z) > level.half - 0.3f || blocked(x, y, z, 0.25f)) break;
             bx = x; by = y; bz = z;
         }
         out[0] = bx; out[1] = by; out[2] = bz;
@@ -168,14 +194,17 @@ public final class Game {
     public float rayWorld(float ox, float oy, float oz, float dx, float dy, float dz, float max) {
         float best = max;
         if (dy < -1e-5f) { float t = -oy / dy; if (t > 0 && t < best) best = t; }
-        // Стены арены изнутри.
-        if (dx > 1e-5f) best = Math.min(best, (ARENA - ox) / dx);
-        if (dx < -1e-5f) best = Math.min(best, (-ARENA - ox) / dx);
-        if (dz > 1e-5f) best = Math.min(best, (ARENA - oz) / dz);
-        if (dz < -1e-5f) best = Math.min(best, (-ARENA - oz) / dz);
+        float half = level.half; // стены арены изнутри
+        if (dx > 1e-5f) best = Math.min(best, (half - ox) / dx);
+        if (dx < -1e-5f) best = Math.min(best, (-half - ox) / dx);
+        if (dz > 1e-5f) best = Math.min(best, (half - oz) / dz);
+        if (dz < -1e-5f) best = Math.min(best, (-half - oz) / dz);
         for (int i = 0; i < boxes.size(); i++) {
             Box b = boxes.get(i);
-            float t = rayAabb(ox, oy, oz, dx, dy, dz, b.x0, 0, b.z0, b.x1, b.h, b.z1);
+            // Быстрый отсев: на острове сотни брусков, а луч обычно короткий.
+            if ((dx >= 0 ? b.x1 < ox || b.x0 > ox + dx * best : b.x0 > ox || b.x1 < ox + dx * best)
+                    || (dz >= 0 ? b.z1 < oz || b.z0 > oz + dz * best : b.z0 > oz || b.z1 < oz + dz * best)) continue;
+            float t = rayAabb(ox, oy, oz, dx, dy, dz, b.x0, b.y0, b.z0, b.x1, b.h, b.z1);
             if (t >= 0 && t < best) best = t;
         }
         return Math.max(best, 0);
@@ -184,12 +213,13 @@ public final class Game {
     static float rayAabb(float ox, float oy, float oz, float dx, float dy, float dz,
                          float x0, float y0, float z0, float x1, float y1, float z1) {
         float tmin = -1e9f, tmax = 1e9f;
-        float[] o = {ox, oy, oz}, d = {dx, dy, dz}, lo = {x0, y0, z0}, hi = {x1, y1, z1};
-        for (int a = 0; a < 3; a++) {
-            if (Math.abs(d[a]) < 1e-7f) {
-                if (o[a] < lo[a] || o[a] > hi[a]) return -1;
+        for (int a = 0; a < 3; a++) { // без массивов: вызывается тысячи раз за кадр
+            float o = a == 0 ? ox : a == 1 ? oy : oz, d = a == 0 ? dx : a == 1 ? dy : dz;
+            float lo = a == 0 ? x0 : a == 1 ? y0 : z0, hi = a == 0 ? x1 : a == 1 ? y1 : z1;
+            if (Math.abs(d) < 1e-7f) {
+                if (o < lo || o > hi) return -1;
             } else {
-                float t1 = (lo[a] - o[a]) / d[a], t2 = (hi[a] - o[a]) / d[a];
+                float t1 = (lo - o) / d, t2 = (hi - o) / d;
                 if (t1 > t2) { float s = t1; t1 = t2; t2 = s; }
                 if (t1 > tmin) tmin = t1;
                 if (t2 < tmax) tmax = t2;
@@ -269,15 +299,16 @@ public final class Game {
         resolvePlayer();
     }
 
+    private final float[] pos = new float[2];
+
     /** Выталкивает игрока из стен и препятствий. */
     void resolvePlayer() {
-        float lim = ARENA - PLAYER_R;
-        if (px > lim) px = lim;
-        if (px < -lim) px = -lim;
-        if (pz > lim) pz = lim;
-        if (pz < -lim) pz = -lim;
+        pos[0] = px; pos[1] = pz;
+        level.clamp(pos, PLAYER_R);
+        px = pos[0]; pz = pos[1];
         for (int i = 0; i < boxes.size(); i++) {
             Box b = boxes.get(i);
+            if (b.y0 >= PLAYER_H) continue; // притолока или крыша над головой
             float cx = clamp(px, b.x0, b.x1), cz = clamp(pz, b.z0, b.z1);
             float dx = px - cx, dz = pz - cz;
             float d2 = dx * dx + dz * dz;
@@ -411,7 +442,7 @@ public final class Game {
             state = OVER;
             stateT = 0;
             burst(px, 1f, pz, 40, 1f, 0.6f, 0.2f, 8f);
-            if (score > best) { best = score; newBest = true; }
+            if (score > best) { best = bests[level.id] = score; newBest = true; }
         }
     }
 

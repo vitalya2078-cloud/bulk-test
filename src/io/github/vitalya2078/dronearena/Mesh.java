@@ -90,6 +90,24 @@ final class Mesh {
         }
     }
 
+    /** Одна вершина как есть, в мировых координатах (рельеф и море). */
+    void vertex(float x, float y, float z, float cr, float cg, float cb) {
+        if (size + STRIDE > v.length) v = java.util.Arrays.copyOf(v, v.length * 2);
+        float[] o = v;
+        int s = size;
+        o[s] = x; o[s + 1] = y; o[s + 2] = z; o[s + 3] = 0; o[s + 4] = 1; o[s + 5] = 0;
+        o[s + 6] = cr; o[s + 7] = cg; o[s + 8] = cb; o[s + 9] = glow; o[s + 10] = pattern;
+        size = s + STRIDE;
+    }
+
+    /** Двускатная крыша: конёк вдоль X, низ на высоте y. */
+    void gable(float x, float y, float z, float sx, float h, float sz) {
+        float a = sx / 2, b = sz / 2;
+        corner(0, x - a, y, z - b); corner(1, x + a, y, z - b); corner(2, x + a, y, z + b); corner(3, x - a, y, z + b);
+        corner(4, x - a, y + h, z); corner(5, x + a, y + h, z);
+        face(3, 2, 5, 4); face(1, 0, 4, 5); tri(0, 3, 4); tri(2, 1, 5); face(0, 1, 2, 3);
+    }
+
     private void corner(int i, float x, float y, float z) {
         c[i * 3] = m[0] * x + m[1] * y + m[2] * z + m[3];
         c[i * 3 + 1] = m[4] * x + m[5] * y + m[6] * z + m[7];

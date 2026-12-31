@@ -22,7 +22,9 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         SharedPreferences prefs = getSharedPreferences("arena", MODE_PRIVATE);
         game = new Game(System.nanoTime());
-        game.best = prefs.getInt("best", 0);
+        game.bests[Level.ARENA] = prefs.getInt("best", 0);
+        game.bests[Level.ISLAND] = prefs.getInt("bestIsland", 0);
+        game.openMenu(Level.ISLAND);
         controls = new Controls();
 
         gl = new GLSurfaceView(this);
@@ -65,16 +67,16 @@ public final class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
-    /** Лучшее из доступного: сглаживание 4x, потом без него, потом глубина 16 бит. */
+    /** Лучшее из доступного: {глубина, сглаживание, трафарет для теней}. */
     private static final class Chooser implements GLSurfaceView.EGLConfigChooser {
         private static final int ES2 = 4;
-        private static final int[][] WANT = {{24, 4}, {24, 0}, {16, 4}, {16, 0}};
+        private static final int[][] WANT = {{24, 4, 8}, {24, 0, 8}, {16, 0, 8}, {16, 0, 0}};
 
         @Override public EGLConfig chooseConfig(EGL10 egl, EGLDisplay display) {
             for (int[] want : WANT) {
                 int[] spec = {
                     EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8,
-                    EGL10.EGL_DEPTH_SIZE, want[0], EGL10.EGL_RENDERABLE_TYPE, ES2,
+                    EGL10.EGL_DEPTH_SIZE, want[0], EGL10.EGL_STENCIL_SIZE, want[2], EGL10.EGL_RENDERABLE_TYPE, ES2,
                     EGL10.EGL_SAMPLE_BUFFERS, want[1] > 0 ? 1 : 0, EGL10.EGL_SAMPLES, want[1], EGL10.EGL_NONE};
                 EGLConfig[] out = new EGLConfig[1];
                 int[] n = new int[1];

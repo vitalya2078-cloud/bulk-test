@@ -22,7 +22,8 @@ final class HudView extends View implements Hud.Pen {
     private final Typeface bold = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     private final Typeface plain = Typeface.create("sans-serif-condensed", Typeface.NORMAL);
     private int edgeColor;
-    private int savedBest;
+    private final int[] saved;
+    private final android.graphics.Path path = new android.graphics.Path();
     private Canvas canvas;
 
     HudView(Context ctx, Game game, Controls controls, SharedPreferences prefs) {
@@ -30,7 +31,7 @@ final class HudView extends View implements Hud.Pen {
         this.game = game;
         this.controls = controls;
         this.prefs = prefs;
-        savedBest = game.best;
+        saved = game.bests.clone();
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { controls.resize(w, h); edgeColor = 0; }
@@ -38,9 +39,9 @@ final class HudView extends View implements Hud.Pen {
     @Override protected void onDraw(Canvas c) {
         canvas = c;
         Hud.draw(this, game, controls);
-        if (game.best > savedBest) {
-            savedBest = game.best;
-            prefs.edit().putInt("best", savedBest).apply();
+        for (int i = 0; i < saved.length; i++) if (game.bests[i] > saved[i]) {
+            saved[i] = game.bests[i];
+            prefs.edit().putInt(i == Level.ARENA ? "best" : "bestIsland", saved[i]).apply();
         }
         postInvalidateOnAnimation();
     }
@@ -50,8 +51,7 @@ final class HudView extends View implements Hud.Pen {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN:
-                controls.down(e.getPointerId(i), e.getX(i), e.getY(i),
-                        game.state == Game.PLAYING || game.state == Game.BETWEEN);
+                controls.down(e.getPointerId(i), e.getX(i), e.getY(i), game.state);
                 break;
             case MotionEvent.ACTION_MOVE:
                 for (int k = 0; k < e.getPointerCount(); k++) controls.move(e.getPointerId(k), e.getX(k), e.getY(k));
@@ -88,6 +88,13 @@ final class HudView extends View implements Hud.Pen {
         p.setTextSize(size);
         p.setTextAlign(align < 0 ? Paint.Align.LEFT : align > 0 ? Paint.Align.RIGHT : Paint.Align.CENTER);
         canvas.drawText(s, x, y, p);
+    }
+    @Override public void poly(float[] xy, int n, int argb) {
+        path.rewind();
+        path.moveTo(xy[0], xy[1]);
+        for (int i = 2; i < n; i += 2) path.lineTo(xy[i], xy[i + 1]);
+        path.close();
+        canvas.drawPath(path, fill(argb));
     }
     @Override public void vignette(float w, float h, int argb) {
         int rgb = argb & 0xFFFFFF;

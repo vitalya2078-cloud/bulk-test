@@ -15,6 +15,8 @@ final class Controls {
     float w = 1, h = 1;
     // Раскладка (центры и радиусы), её же рисует Hud.
     float stickX, stickY, stickR, fireX, fireY, fireR, viewX, viewY, viewR, pauseX, pauseY, pauseR;
+    /** Карточки режимов на заставке (центры по X) и кнопка «в меню» на паузе и после боя. */
+    float cardW, cardH, islandX, arenaX, cardY, menuX, menuY, menuW, menuH;
     /** Где сейчас ручка джойстика, -1..1; baseX/baseY — его центр. */
     float baseX, baseY, moveX, moveY;
     boolean stickOn;
@@ -22,7 +24,8 @@ final class Controls {
     private final int[] role = new int[MAX_POINTERS];
     private final float[] lx = new float[MAX_POINTERS], ly = new float[MAX_POINTERS];
     private float dYaw, dPitch;
-    private boolean toggle, tap, firePulse;
+    private boolean toggle, tap, firePulse, toMenu;
+    private int pick = -1;
     private boolean paused;
 
     synchronized void resize(float w, float h) {
@@ -31,16 +34,35 @@ final class Controls {
         fireR = h * 0.125f; fireX = w - h * 0.27f; fireY = h * 0.70f;
         viewR = h * 0.075f; viewX = w - h * 0.13f; viewY = h * 0.42f;
         pauseR = h * 0.05f; pauseX = w - h * 0.10f; pauseY = h * 0.10f;
+        cardW = Math.min(w * 0.36f, h * 0.68f); cardH = h * 0.36f; cardY = h * 0.66f;
+        islandX = w / 2 - cardW * 0.53f; arenaX = w / 2 + cardW * 0.53f;
+        menuW = h * 0.40f; menuH = h * 0.12f; menuX = w / 2; menuY = h * 0.80f;
         reset();
     }
 
-    /** @param active идёт бой; иначе касание — это «начать» */
-    synchronized void down(int id, float x, float y, boolean active) {
+    private static boolean box(float x, float y, float cx, float cy, float w, float h) {
+        return Math.abs(x - cx) <= w / 2 && Math.abs(y - cy) <= h / 2;
+    }
+
+    /** @param state состояние игры: от него зависит, что значит касание */
+    synchronized void down(int id, float x, float y, int state) {
         if (id < 0 || id >= MAX_POINTERS) return;
         role[id] = NONE;
         lx[id] = x; ly[id] = y;
-        if (paused) { paused = false; return; }
-        if (!active) { tap = true; return; }
+        if (paused) {
+            paused = false;
+            if (box(x, y, menuX, menuY, menuW, menuH)) toMenu = true;
+            return;
+        }
+        if (state == Game.MENU) {
+            if (box(x, y, islandX, cardY, cardW, cardH)) pick = Level.ISLAND;
+            else if (box(x, y, arenaX, cardY, cardW, cardH)) pick = Level.ARENA;
+            return;
+        }
+        if (state == Game.OVER) {
+            if (box(x, y, menuX, menuY, menuW, menuH)) toMenu = true; else tap = true;
+            return;
+        }
         if (in(x, y, pauseX, pauseY, pauseR * 1.5f)) { pause(); return; }
         if (in(x, y, viewX, viewY, viewR * 1.25f)) { toggle = true; return; }
         if (in(x, y, fireX, fireY, fireR * 1.25f)) { role[id] = FIRE; firePulse = true; return; }
@@ -100,6 +122,8 @@ final class Controls {
         float mx, my, yaw, pitch;
         boolean fire;
         synchronized (this) {
+            if (toMenu) { toMenu = false; if (g.state != Game.OVER || g.stateT > 1) g.openMenu(g.level.id); }
+            if (pick >= 0) { if (g.state == Game.MENU) g.startOn(pick); pick = -1; }
             if (tap) { tap = false; g.tap(); }
             if (toggle) { toggle = false; g.toggleView(); }
             if (paused) return;
