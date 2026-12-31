@@ -13,7 +13,7 @@ public final class GLES20 {
         GL_EXTENSIONS = 0x1F03, GL_TEXTURE_2D = 0xDE1, GL_TEXTURE0 = 0x84C0, GL_RGBA = 0x1908, GL_UNSIGNED_BYTE = 0x1401,
         GL_TEXTURE_MIN_FILTER = 0x2801, GL_TEXTURE_MAG_FILTER = 0x2800, GL_TEXTURE_WRAP_S = 0x2802, GL_TEXTURE_WRAP_T = 0x2803,
         GL_LINEAR = 0x2601, GL_CLAMP_TO_EDGE = 0x812F, GL_FRAMEBUFFER_COMPLETE = 0x8CD5,
-        GL_TEXTURE1 = 0x84C1, GL_CW = 0x900, GL_CCW = 0x901;
+        GL_TEXTURE1 = 0x84C1, GL_CW = 0x900, GL_CCW = 0x901, GL_REPEAT = 0x2901;
 
     public static final List<String> log = new ArrayList<>();
     public static final Map<Integer, String> sources = new TreeMap<>();
@@ -86,7 +86,13 @@ public final class GLES20 {
     public static void glGenTextures(int n, int[] o, int i) { for (int k = 0; k < n; k++) { rec("texture", next); o[i + k] = next++; } }
     public static void glBindTexture(int t, int x) { rec("bindTex", x); }
     public static void glActiveTexture(int u) { rec("activeTex", u); }
-    public static void glTexImage2D(int t, int lvl, int ifmt, int w, int h, int b, int fmt, int type, Buffer px) { rec("texImage", fmt, w, h, type); }
+    public static void glTexImage2D(int t, int lvl, int ifmt, int w, int h, int b, int fmt, int type, Buffer px) {
+        if (px == null) { rec("texImage", fmt, w, h, type); return; }
+        ByteBuffer d = ((ByteBuffer) px).duplicate();
+        byte[] a = new byte[w * h * 4];
+        d.get(a);
+        rec("texData", fmt, w, h, type, Base64.getEncoder().encodeToString(a));
+    }
     public static void glTexParameteri(int t, int p, int v) { rec("texParam", p, v); }
     public static void glGenFramebuffers(int n, int[] o, int i) { for (int k = 0; k < n; k++) { rec("framebuffer", next); o[i + k] = next++; } }
     public static void glBindFramebuffer(int t, int f) { rec("bindFb", f); }

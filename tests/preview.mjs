@@ -36,6 +36,7 @@ try {
         texture: i => o[i] = gl.createTexture(), bindTex: t => gl.bindTexture(gl.TEXTURE_2D, o[t] || null),
         activeTex: u => gl.activeTexture(u), texParam: (p, v) => gl.texParameteri(gl.TEXTURE_2D, p, v),
         texImage: (f, w, h, t) => gl.texImage2D(gl.TEXTURE_2D, 0, f, w, h, 0, f, t, null),
+        texData: (f, w, h, t, d) => gl.texImage2D(gl.TEXTURE_2D, 0, f, w, h, 0, f, t, Uint8Array.from(atob(d), c => c.charCodeAt(0))),
         framebuffer: i => o[i] = gl.createFramebuffer(), bindFb: f => gl.bindFramebuffer(gl.FRAMEBUFFER, o[f] || null),
         fbTex: (a, t) => gl.framebufferTexture2D(gl.FRAMEBUFFER, a, gl.TEXTURE_2D, o[t], 0),
         renderbuffer: i => o[i] = gl.createRenderbuffer(), bindRb: r => { rb = r; gl.bindRenderbuffer(gl.RENDERBUFFER, o[r] || null); },

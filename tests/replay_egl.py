@@ -78,6 +78,7 @@ for name in meta['names']:
         elif f == 'bindTex': G.glBindTexture(G.GL_TEXTURE_2D, o.get(a[0], 0))
         elif f == 'activeTex': G.glActiveTexture(a[0])
         elif f == 'texImage': G.glTexImage2D(G.GL_TEXTURE_2D, 0, a[0], a[1], a[2], 0, a[0], a[3], None)
+        elif f == 'texData': G.glTexImage2D(G.GL_TEXTURE_2D, 0, a[0], a[1], a[2], 0, a[0], a[3], base64.b64decode(a[4]))
         elif f == 'texParam': G.glTexParameteri(G.GL_TEXTURE_2D, a[0], a[1])
         elif f == 'framebuffer': o[a[0]] = G.glGenFramebuffers(1)
         elif f == 'bindFb': G.glBindFramebuffer(G.GL_FRAMEBUFFER, o.get(a[0], 0))

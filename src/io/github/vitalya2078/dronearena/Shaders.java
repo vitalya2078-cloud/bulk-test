@@ -171,6 +171,20 @@ final class Shaders {
         "  float a = clamp(1.0 - dot(vUv, vUv), 0.0, 1.0);\n" +
         "  gl_FragColor = vec4(vCol.rgb, vCol.a * a * a * uAlpha);\n}\n";
 
+    /** Небо из HDRI-панорамы (HdriSky): направление -> широта и долгота, RGBM -> свет, мягкое тонирование. */
+    static final String SKY_HDRI_F = PREC +
+        "varying vec3 vDir;\nuniform sampler2D uSky;\nuniform float uRot;\nuniform float uExposure;\n" +
+        "void main(){\n" +
+        "  vec3 d = normalize(vDir);\n" +
+        "  float lon = atan(d.z, d.x) - uRot;\n" +
+        "  float lat = asin(clamp(d.y, 0.0, 1.0));\n" + // ниже горизонта — цвет горизонта (там море)
+        "  vec2 uv = vec2(fract(lon / 6.2831853 + 0.5), 1.0 - lat / 1.5707963);\n" +
+        "  vec4 t = texture2D(uSky, uv);\n" +
+        "  vec3 c = t.rgb * t.a * 8.0 * uExposure;\n" +
+        "  c = c / (1.0 + c * 0.6);\n" + // тонирование: яркое солнце не обрезается в белое пятно
+        "  c = pow(c, vec3(1.0 / 1.2));\n" +
+        "  gl_FragColor = vec4(c, 1.0);\n}\n";
+
     static final String SKY_V =
         "attribute vec2 aPos;\nattribute vec3 aDir;\nvarying vec3 vDir;\n" +
         "void main(){ vDir = aDir; gl_Position = vec4(aPos, 0.0, 1.0); }\n";
