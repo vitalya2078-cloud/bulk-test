@@ -148,7 +148,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, shadowVbo);
             attribs(Sprites.STRIDE, 3, 2, 4);
             for (int k = 0; k < 4; k++) {
-                float ox = (k & 1) == 0 ? -0.14f : 0.14f, oz = (k & 2) == 0 ? -0.14f : 0.14f;
+                float ox = (k & 1) == 0 ? -0.06f : 0.06f, oz = (k & 2) == 0 ? -0.06f : 0.06f;
                 System.arraycopy(scene.vp, 0, shifted, 0, 16);
                 for (int r = 0; r < 4; r++) shifted[12 + r] += scene.vp[r] * ox + scene.vp[8 + r] * oz;
                 GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(softProg, "uVP"), 1, false, shifted, 0);
