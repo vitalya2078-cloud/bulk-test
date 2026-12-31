@@ -17,8 +17,10 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final Scene scene = new Scene();
     private final EnemyRenderer enemies = new EnemyRenderer();
     private final PostFx post = new PostFx(); // постобработка и качество: зона Claude Duet
+    private final Reflection refl = new Reflection();
+    private int width = 1, height = 1;
 
-    private int worldProg, worldFxProg, spriteProg, skyProg;
+    private int worldProg, worldFxProg, spriteProg, skyProg, skyFxProg;
     private int worldVbo, shadowVbo, streamVbo;
     private Level shown; // какая карта сейчас в видеопамяти
     private FloatBuffer buf = alloc(1 << 16);
@@ -33,11 +35,13 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         worldFxProg = program(Shaders.WORLD_FX_V, Shaders.WORLD_FX_F, "aPos", "aNor", "aCol", "aMat");
         spriteProg = program(Shaders.SPRITE_V, Shaders.SPRITE_F, "aPos", "aUv", "aCol");
         skyProg = program(Shaders.SKY_V, Shaders.SKY_F, "aPos", "aDir");
+        skyFxProg = program(Shaders.SKY_V, Shaders.SKY_FX_F, "aPos", "aDir");
         int[] b = new int[3];
         GLES20.glGenBuffers(3, b, 0);
         worldVbo = b[0]; streamVbo = b[1]; shadowVbo = b[2];
         enemies.init();
         post.init();
+        refl.init();
         GLES20.glEnable(GLES20.GL_CULL_FACE);
         shown = null;
         last = 0;
@@ -58,6 +62,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glViewport(0, 0, w, h);
         aspect = (float) w / Math.max(1, h);
         post.resize(w, h);
+        refl.resize(w, h);
+        width = Math.max(1, w); height = Math.max(1, h);
     }
 
     @Override public void onDrawFrame(GL10 gl) {
@@ -69,23 +75,32 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if (shown != game.level) loadLevel();
         scene.frame(game, aspect);
 
+        boolean mirror = refl.wanted(game);
+        if (mirror) { // отражение в море: зеркальный мир в текстуру половинного размера
+            refl.prepare(scene.vp, scene.cam, scene.sky);
+            refl.begin();
+            GLES20.glDepthMask(true);
+            GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT | GLES20.GL_COLOR_BUFFER_BIT);
+            GLES20.glDisable(GLES20.GL_BLEND);
+            sky(refl.sky);
+            GLES20.glFrontFace(GLES20.GL_CW); // зеркало меняет обход граней
+            useWorld(refl.vp, refl.cam, Reflection.SEA_Y, false);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, worldVbo);
+            attribs(Mesh.STRIDE, 3, 3, 3, 2);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, scene.world.vertices());
+            GLES20.glFrontFace(GLES20.GL_CCW);
+            refl.end();
+            GLES20.glViewport(0, 0, width, height);
+        }
+
         post.begin();
         GLES20.glDepthMask(true);
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT | GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_STENCIL_BUFFER_BIT);
         GLES20.glDisable(GLES20.GL_BLEND);
 
-        // Небо закрывает весь экран.
-        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
-        GLES20.glUseProgram(skyProg);
-        Level.Look k = shown.look;
-        color(skyProg, "uLow", k.skyLow); color(skyProg, "uMid", k.skyMid); color(skyProg, "uTop", k.skyTop);
-        number(skyProg, "uPlanet", k.planet); number(skyProg, "uTime", game.time);
-        upload(streamVbo, scene.sky, scene.sky.length, GLES20.GL_STREAM_DRAW);
-        attribs(5, 2, 3);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+        sky(scene.sky); // небо закрывает весь экран
 
-        useWorld();
+        useWorld(scene.vp, scene.cam, -1e4f, mirror);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, worldVbo);
         attribs(Mesh.STRIDE, 3, 3, 3, 2);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, scene.world.vertices());
@@ -140,15 +155,40 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     }
     private static void number(int prog, String name, float v) { GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, name), v); }
 
-    private void useWorld() {
+    /** Небо на весь экран (или на всю текстуру отражения). */
+    private void sky(float[] verts) {
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        int p = Gfx.quality >= Gfx.MEDIUM ? skyFxProg : skyProg;
+        GLES20.glUseProgram(p);
+        Level.Look k = shown.look;
+        color(p, "uLow", k.skyLow); color(p, "uMid", k.skyMid); color(p, "uTop", k.skyTop);
+        number(p, "uPlanet", k.planet); number(p, "uTime", game.time);
+        upload(streamVbo, verts, verts.length, GLES20.GL_STREAM_DRAW);
+        attribs(5, 2, 3);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+    }
+
+    private void useWorld() { useWorld(scene.vp, scene.cam, -1e4f, false); }
+
+    /** clipY: не рисовать ниже (проход отражения); reflect: море берёт текстуру отражения. */
+    private void useWorld(float[] vp, float[] cam, float clipY, boolean reflect) {
         int p = Gfx.quality >= Gfx.MEDIUM ? worldFxProg : worldProg; // свет в каждой точке — с среднего качества
         GLES20.glUseProgram(p);
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(p, "uVP"), 1, false, scene.vp, 0);
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(p, "uVP"), 1, false, vp, 0);
         Level.Look k = shown.look;
-        color(p, "uCam", scene.cam);
+        color(p, "uCam", cam);
         color(p, "uAmbLow", k.ambLow); color(p, "uAmbHigh", k.ambHigh); color(p, "uSun", k.sun);
         color(p, "uFog", k.fog); number(p, "uFogDen", k.fogDensity); number(p, "uTime", game.time);
-        if (p == worldFxProg) number(p, "uBump", Gfx.quality >= Gfx.HIGH ? 1 : 0);
+        if (p != worldFxProg) return;
+        number(p, "uBump", Gfx.quality >= Gfx.HIGH ? 1 : 0);
+        number(p, "uClip", clipY);
+        number(p, "uReflOn", reflect ? 1 : 0);
+        GLES20.glUniform2f(GLES20.glGetUniformLocation(p, "uInvRes"), 1f / width, 1f / height);
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uRefl"), 1);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, reflect ? refl.texture() : 0);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
     }
 
     private void draw(Mesh m) {

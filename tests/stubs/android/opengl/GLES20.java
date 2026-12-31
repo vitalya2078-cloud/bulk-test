@@ -12,7 +12,8 @@ public final class GLES20 {
         GL_STATIC_DRAW = 0x88E4, GL_FRAGMENT_SHADER = 0x8B30, GL_VERTEX_SHADER = 0x8B31, GL_COMPILE_STATUS = 0x8B81, GL_LINK_STATUS = 0x8B82,
         GL_EXTENSIONS = 0x1F03, GL_TEXTURE_2D = 0xDE1, GL_TEXTURE0 = 0x84C0, GL_RGBA = 0x1908, GL_UNSIGNED_BYTE = 0x1401,
         GL_TEXTURE_MIN_FILTER = 0x2801, GL_TEXTURE_MAG_FILTER = 0x2800, GL_TEXTURE_WRAP_S = 0x2802, GL_TEXTURE_WRAP_T = 0x2803,
-        GL_LINEAR = 0x2601, GL_CLAMP_TO_EDGE = 0x812F, GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
+        GL_LINEAR = 0x2601, GL_CLAMP_TO_EDGE = 0x812F, GL_FRAMEBUFFER_COMPLETE = 0x8CD5,
+        GL_TEXTURE1 = 0x84C1, GL_CW = 0x900, GL_CCW = 0x901;
 
     public static final List<String> log = new ArrayList<>();
     public static final Map<Integer, String> sources = new TreeMap<>();
@@ -96,5 +97,6 @@ public final class GLES20 {
     public static void glFramebufferRenderbuffer(int t, int att, int rt, int r) { rec("fbRb", att, r); }
     public static int glCheckFramebufferStatus(int t) { return GL_FRAMEBUFFER_COMPLETE; }
     public static void glUniform1i(int l, int x) { rec("u1i", l, x); }
+    public static void glFrontFace(int m) { rec("frontFace", m); }
     public static void glUniform2f(int l, float x, float y) { rec("u2", l, x, y); }
 }

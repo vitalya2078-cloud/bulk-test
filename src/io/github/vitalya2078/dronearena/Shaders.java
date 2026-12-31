@@ -93,8 +93,10 @@ final class Shaders {
     static final String WORLD_FX_F = PREC +
         "uniform vec3 uCam;\nuniform vec3 uFog;\nuniform float uFogDen;\nuniform float uTime;\n" +
         "uniform vec3 uAmbLow;\nuniform vec3 uAmbHigh;\nuniform vec3 uSun;\nuniform float uBump;\n" +
+        "uniform float uClip;\nuniform float uReflOn;\nuniform sampler2D uRefl;\nuniform vec2 uInvRes;\n" +
         "varying vec3 vPos;\nvarying vec3 vNor;\nvarying vec3 vBase;\nvarying vec2 vMat;\n" + NOISE + PATTERNS +
         "void main(){\n" +
+        "  if (vPos.y < uClip) discard;\n" + // проход отражения: всё, что под водой, не рисуем
         "  float dist = length(vPos - uCam);\n" +
         "  vec3 add;\n" +
         "  vec3 c = pattern(vBase, dist, add);\n" +
@@ -123,7 +125,8 @@ final class Shaders {
         "  if (m > 4.5 && m < 5.5) {\n" + // море: нормаль от волн
         "    vec2 p = vPos.xz * 0.35 + vec2(uTime * 0.35, uTime * 0.2);\n" +
         "    float a = noise(p), b = noise(p + vec2(0.3, 0.0)), d = noise(p + vec2(0.0, 0.3));\n" +
-        "    n = normalize(vec3(-(b - a) * 1.6, 1.0, -(d - a) * 1.6));\n" +
+        "    float far = 1.0 - smoothstep(30.0, 90.0, dist);\n" + // вдали волны гаснут: без ряби и мерцания
+        "    n = normalize(vec3(-(b - a) * 1.6 * far, 1.0, -(d - a) * 1.6 * far));\n" +
         "  }\n" +
         "  float leaf = (m < 0.5 || (m > 3.5 && m < 4.5)) ? smoothstep(0.04, 0.2, c.g - max(c.r, c.b)) : 0.0;\n" +
         "  float nl = dot(n, L);\n" +
@@ -140,7 +143,11 @@ final class Shaders {
         "  float g = 1.0 - rough;\n" +
         "  float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 5.0);\n" +
         "  lit += uSun * pow(max(dot(n, H), 0.0), mix(6.0, 120.0, g * g)) * g * (0.3 + fres) * step(0.0, nl);\n" +
-        "  if (m > 4.5 && m < 5.5) lit = mix(lit, uFog * 1.05 + vec3(0.02, 0.05, 0.08), fres * 0.55);\n" + // небо в воде
+        "  if (m > 4.5 && m < 5.5) {\n" + // небо в воде; на высоком качестве — настоящее отражение
+        "    vec3 sky = uFog * 1.05 + vec3(0.02, 0.05, 0.08);\n" +
+        "    if (uReflOn > 0.5) sky = texture2D(uRefl, gl_FragCoord.xy * uInvRes + n.xz * 0.035).rgb;\n" +
+        "    lit = mix(lit, sky, fres * 0.6 + uReflOn * 0.18);\n" +
+        "  }\n" +
         "  c = mix(lit, c, vMat.x) + add;\n" +
         "  float fog = 1.0 - exp(-dist * uFogDen);\n" +
         "  gl_FragColor = vec4(mix(c, uFog, fog * (1.0 - vMat.x * 0.6)), 1.0);\n}\n";
@@ -183,6 +190,43 @@ final class Shaders {
         "    float n = noise(p) * 0.55 + noise(p * 2.1) * 0.29 + noise(p * 4.3) * 0.16;\n" +
         "    c = mix(c, vec3(0.97, 0.98, 1.0), smoothstep(0.50, 0.72, n) * smoothstep(0.02, 0.16, h) * 0.8);\n" +
         "    c += vec3(1.0, 0.92, 0.72) * (pow(s, 600.0) + pow(s, 14.0) * 0.16);\n" +
+        "  }\n" +
+        "  gl_FragColor = vec4(c, 1.0);\n}\n";
+
+    /**
+     * Небо на среднем и высоком качестве (зона Claude Duet): вместо HDRI-файла считается само —
+     * дымка у горизонта, ореол вокруг солнца, объёмные облака со светлой стороной к солнцу и тенью снизу.
+     */
+    static final String SKY_FX_F = PREC +
+        "varying vec3 vDir;\n" +
+        "uniform vec3 uLow;\nuniform vec3 uMid;\nuniform vec3 uTop;\nuniform float uPlanet;\nuniform float uTime;\n" + NOISE +
+        "float fbm(vec2 p){ return noise(p) * 0.5 + noise(p * 2.03) * 0.27 + noise(p * 4.1) * 0.15 + noise(p * 8.3) * 0.08; }\n" +
+        "void main(){\n" +
+        "  vec3 d = normalize(vDir);\n" +
+        "  float h = max(d.y, 0.0);\n" +
+        "  vec3 c = mix(uLow, uMid, smoothstep(0.0, 0.22, h));\n" +
+        "  c = mix(c, uTop, smoothstep(0.15, 0.75, h));\n" +
+        "  if (uPlanet > 0.5) {\n" + // арена: как раньше, плюс мягкое свечение у горизонта
+        "    float s = dot(d, normalize(vec3(-0.45, 0.27, -0.85)));\n" +
+        "    float disc = smoothstep(0.9780, 0.9790, s);\n" +
+        "    float band = 0.5 + 0.5 * sin(d.y * 95.0 + d.x * 14.0);\n" +
+        "    c = mix(c, mix(vec3(0.98, 0.72, 0.50), vec3(0.90, 0.56, 0.46), band), disc * 0.85);\n" +
+        "    c += vec3(0.9, 0.45, 0.3) * (pow(max(s, 0.0), 24.0) * 0.28 + pow(max(s, 0.0), 4.0) * 0.08);\n" +
+        "    c += vec3(0.25, 0.10, 0.18) * exp(-h * 9.0) * 0.5;\n" +
+        "  } else {\n" +
+        "    vec3 sunD = normalize(vec3(0.42, 0.72, 0.55));\n" +
+        "    float s = max(dot(d, sunD), 0.0);\n" +
+        "    c = mix(c, vec3(0.86, 0.90, 0.95), exp(-h * 7.0) * 0.45);\n" + // дымка у горизонта
+        "    c += vec3(1.0, 0.85, 0.6) * pow(s, 6.0) * 0.18;\n" +              // широкий ореол солнца
+        "    vec2 p = d.xz / (h + 0.16) * 1.5 + vec2(uTime * 0.012, 0.0) + 40.0;\n" +
+        "    float n = fbm(p);\n" +
+        "    float n2 = fbm(p + sunD.xz * 0.18);\n" +                          // сдвиг к солнцу: светлая кромка
+        "    float cov = smoothstep(0.46, 0.70, n) * smoothstep(0.02, 0.16, h);\n" +
+        "    float lightSide = clamp((n - n2) * 6.0 + 0.55, 0.0, 1.0);\n" +
+        "    vec3 cloud = mix(vec3(0.70, 0.74, 0.82), vec3(1.0, 0.99, 0.96), lightSide);\n" +
+        "    cloud += vec3(1.0, 0.9, 0.7) * pow(s, 8.0) * 0.35;\n" +           // облака у солнца светятся
+        "    c = mix(c, cloud, cov * 0.9);\n" +
+        "    c += vec3(1.0, 0.92, 0.72) * pow(s, 600.0) * (1.0 - cov);\n" +    // диск солнца за облаками гаснет
         "  }\n" +
         "  gl_FragColor = vec4(c, 1.0);\n}\n";
 }

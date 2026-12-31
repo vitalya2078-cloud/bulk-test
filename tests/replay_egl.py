@@ -73,6 +73,7 @@ for name in meta['names']:
         elif f == 'clear': G.glClear(a[0])
         elif f == 'clearColor': G.glClearColor(*a)
         elif f == 'viewport': G.glViewport(*a)
+        elif f == 'frontFace': G.glFrontFace(a[0])
         elif f == 'texture': o[a[0]] = G.glGenTextures(1)
         elif f == 'bindTex': G.glBindTexture(G.GL_TEXTURE_2D, o.get(a[0], 0))
         elif f == 'activeTex': G.glActiveTexture(a[0])
