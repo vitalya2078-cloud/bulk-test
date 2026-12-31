@@ -33,11 +33,13 @@ final class Hud {
             p.text("ПАУЗА", w / 2, h * 0.48f, u * 13, WHITE, 0, true);
             p.text("Коснись экрана, чтобы продолжить", w / 2, h * 0.60f, u * 5, DIM, 0, false);
             menuButton(p, c, u);
+            quality(p, c, u);
             return;
         }
         crosshair(p, g, w / 2, h / 2, u);
         if (island) goal(p, g, c, w, h, u);
         buttons(p, g, c, u);
+        shaded(p, Math.round(Gfx.fps) + " к/с", c.pauseX, c.pauseY + u * 9.5f, u * 3, WHITE, 0, u * 0.6f);
         if (g.noteT > 0) return; // сообщение важнее заголовка патруля
         if (g.state == Game.BETWEEN) {
             banner(p, island ? "ГОРОДОК ЗАЧИЩЕН" : "ВОЛНА " + g.wave + " ОТБИТА", "+" + 50 * g.wave + (island ? " очков, скоро новый патруль" : " очков"), w, h, u, 1);
@@ -204,8 +206,15 @@ final class Hud {
         shaded(p, "Выбери, где сражаться", w / 2, h * 0.39f, u * 5.2f, WHITE, 0, u);
         card(p, c, c.islandX, "ОСТРОВ", "Заброшенный городок,", "припасы и эвакуация", g.bests[Level.ISLAND], 0xE61E6B7D, u);
         card(p, c, c.arenaX, "АРЕНА", "Волны дронов", "до последнего", g.bests[Level.ARENA], 0xE66B3A78, u);
+        quality(p, c, u);
         p.rect(w / 2 - u * 42, h * 0.89f, w / 2 + u * 42, h * 0.965f, u * 2, 0x99101628);
         p.text("Слева джойстик, справа свайп — камера", w / 2, h * 0.94f, u * 4, WHITE, 0, false);
+    }
+
+    private static void quality(Pen p, Controls c, float u) {
+        p.rect(c.gfxX - c.gfxW / 2, c.gfxY - c.gfxH / 2, c.gfxX + c.gfxW / 2, c.gfxY + c.gfxH / 2, u * 2.5f, 0xB3202A4A);
+        String s = "Картинка: " + (Gfx.auto ? "авто, " + Gfx.name().toLowerCase() : Gfx.name().toLowerCase());
+        p.text(s, c.gfxX, c.gfxY + u * 1.6f, u * 4.2f, WHITE, 0, true);
     }
 
     private static void card(Pen p, Controls c, float x, String name, String l1, String l2, int best, int argb, float u) {

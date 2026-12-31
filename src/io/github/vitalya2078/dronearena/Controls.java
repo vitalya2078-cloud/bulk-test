@@ -17,6 +17,8 @@ final class Controls {
     float stickX, stickY, stickR, fireX, fireY, fireR, viewX, viewY, viewR, pauseX, pauseY, pauseR;
     /** Карточки режимов на заставке (центры по X) и кнопка «в меню» на паузе и после боя. */
     float cardW, cardH, islandX, arenaX, cardY, menuX, menuY, menuW, menuH;
+    /** Кнопка качества картинки на заставке и на паузе. */
+    float gfxX, gfxY, gfxW, gfxH;
     /** Где сейчас ручка джойстика, -1..1; baseX/baseY — его центр. */
     float baseX, baseY, moveX, moveY;
     boolean stickOn;
@@ -37,6 +39,7 @@ final class Controls {
         cardW = Math.min(w * 0.36f, h * 0.68f); cardH = h * 0.36f; cardY = h * 0.66f;
         islandX = w / 2 - cardW * 0.53f; arenaX = w / 2 + cardW * 0.53f;
         menuW = h * 0.40f; menuH = h * 0.12f; menuX = w / 2; menuY = h * 0.80f;
+        gfxW = h * 0.54f; gfxH = h * 0.09f; gfxX = w - gfxW / 2 - h * 0.05f; gfxY = h * 0.09f;
         reset();
     }
 
@@ -49,6 +52,7 @@ final class Controls {
         if (id < 0 || id >= MAX_POINTERS) return;
         role[id] = NONE;
         lx[id] = x; ly[id] = y;
+        if ((paused || state == Game.MENU) && box(x, y, gfxX, gfxY, gfxW, gfxH)) { nextQuality(); return; }
         if (paused) {
             paused = false;
             if (box(x, y, menuX, menuY, menuW, menuH)) toMenu = true;
@@ -74,6 +78,13 @@ final class Controls {
             return;
         }
         role[id] = LOOK;
+    }
+
+    /** Авто → низкое → среднее → высокое → авто. */
+    private static void nextQuality() {
+        if (Gfx.auto) Gfx.set(Gfx.LOW, false);
+        else if (Gfx.quality == Gfx.HIGH) Gfx.set(Gfx.MEDIUM, true);
+        else Gfx.set(Gfx.quality + 1, false);
     }
 
     synchronized void move(int id, float x, float y) {
