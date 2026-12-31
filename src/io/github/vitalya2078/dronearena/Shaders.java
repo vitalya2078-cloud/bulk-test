@@ -17,15 +17,15 @@ final class Shaders {
         "  vPos = aPos; vMat = aMat;\n" +
         "  gl_Position = uVP * vec4(aPos, 1.0);\n}\n";
 
-    static final String WORLD_F = PREC +
-        "uniform vec3 uCam;\nuniform vec3 uFog;\nuniform float uFogDen;\nuniform float uTime;\n" +
-        "varying vec3 vPos;\nvarying vec3 vCol;\nvarying vec2 vMat;\n" +
+    private static final String NOISE =
         "float hash(vec2 p){ p = fract(p * vec2(0.1031, 0.1137)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }\n" +
         "float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n" +
-        "  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }\n" +
-        "void main(){\n" +
-        "  vec3 c = vCol;\n" +
-        "  float dist = length(vPos - uCam);\n" +
+        "  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }\n";
+
+    /** Узоры материалов (номер в vMat.y): умножают цвет, свечение (окна, пена) отдают в add. */
+    private static final String PATTERNS =
+        "vec3 pattern(vec3 c, float dist, out vec3 add){\n" +
+        "  add = vec3(0.0);\n" +
         "  float w = 0.010 + dist * 0.0011;\n" +
         "  if (vMat.y > 6.5) {\n" + // 7: черепица рядами
         "    float t = fract(vPos.y * 3.2);\n" +
@@ -39,7 +39,7 @@ final class Shaders {
         "    vec2 p = vPos.xz * 0.35;\n" +
         "    float n = noise(p + vec2(uTime * 0.35, uTime * 0.2)) * 0.6 + noise(p * 2.7 - vec2(uTime * 0.5, uTime * 0.3)) * 0.4;\n" +
         "    c *= 0.86 + 0.28 * n;\n" +
-        "    c += vec3(0.55, 0.60, 0.55) * smoothstep(0.70, 0.80, n) * exp(-dist * 0.012);\n" +
+        "    add = vec3(0.55, 0.60, 0.55) * smoothstep(0.70, 0.80, n) * exp(-dist * 0.012);\n" +
         "  } else if (vMat.y > 3.5) {\n" + // 4: трава, песок, штукатурка
         "    vec2 p = vPos.xz + vPos.y * vec2(0.7, 1.3) + 200.0;\n" +
         "    c *= 0.82 + 0.24 * noise(p * 0.31) + 0.14 * noise(p * 1.9);\n" +
@@ -48,7 +48,7 @@ final class Shaders {
         "    vec2 f = fract(p), id = floor(p);\n" +
         "    float h = fract(sin(dot(id, vec2(12.7, 31.1))) * 437.5);\n" +
         "    float win = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.75);\n" +
-        "    c += vec3(1.0, 0.72, 0.38) * win * step(0.72, h) * 0.75;\n" +
+        "    add = vec3(1.0, 0.72, 0.38) * win * step(0.72, h) * 0.75;\n" +
         "  } else if (vMat.y > 1.5) {\n" + // 2: панели стен
         "    float s = abs(fract((vPos.x + vPos.z) * 0.25) - 0.5);\n" +
         "    float l = smoothstep(0.5 - w, 0.5 - w * 0.4, s);\n" +
@@ -66,6 +66,82 @@ final class Shaders {
         "    float ring = 1.0 - smoothstep(0.05 + w, 0.09 + w * 2.0, min(abs(r - 3.0), abs(r - 3.45)));\n" +
         "    c = mix(c, vec3(1.0, 0.58, 0.22), ring * 0.75);\n" +
         "  }\n" +
+        "  return c;\n}\n";
+
+    static final String WORLD_F = PREC +
+        "uniform vec3 uCam;\nuniform vec3 uFog;\nuniform float uFogDen;\nuniform float uTime;\n" +
+        "varying vec3 vPos;\nvarying vec3 vCol;\nvarying vec2 vMat;\n" + NOISE + PATTERNS +
+        "void main(){\n" +
+        "  float dist = length(vPos - uCam);\n" +
+        "  vec3 add;\n" +
+        "  vec3 c = pattern(vCol, dist, add) + add;\n" +
+        "  float fog = 1.0 - exp(-dist * uFogDen);\n" +
+        "  gl_FragColor = vec4(mix(c, uFog, fog * (1.0 - vMat.x * 0.6)), 1.0);\n}\n";
+
+    /**
+     * Мир на среднем и высоком качестве (зона Claude Duet): свет считается в каждой точке, а не в вершинах.
+     * Шероховатость по материалу и шуму даёт блики; затенение у земли и в щелях; листва и трава
+     * просвечивают на солнце (имитация подповерхностного рассеивания). uBump = 1 (высокое качество):
+     * нормали искажаются шумом, как карта нормалей, у моря — волнами.
+     */
+    static final String WORLD_FX_V =
+        "attribute vec3 aPos;\nattribute vec3 aNor;\nattribute vec3 aCol;\nattribute vec2 aMat;\n" +
+        "uniform mat4 uVP;\n" +
+        "varying vec3 vPos;\nvarying vec3 vNor;\nvarying vec3 vBase;\nvarying vec2 vMat;\n" +
+        "void main(){ vPos = aPos; vNor = aNor; vBase = aCol; vMat = aMat; gl_Position = uVP * vec4(aPos, 1.0); }\n";
+
+    static final String WORLD_FX_F = PREC +
+        "uniform vec3 uCam;\nuniform vec3 uFog;\nuniform float uFogDen;\nuniform float uTime;\n" +
+        "uniform vec3 uAmbLow;\nuniform vec3 uAmbHigh;\nuniform vec3 uSun;\nuniform float uBump;\n" +
+        "varying vec3 vPos;\nvarying vec3 vNor;\nvarying vec3 vBase;\nvarying vec2 vMat;\n" + NOISE + PATTERNS +
+        "void main(){\n" +
+        "  float dist = length(vPos - uCam);\n" +
+        "  vec3 add;\n" +
+        "  vec3 c = pattern(vBase, dist, add);\n" +
+        "  float m = vMat.y;\n" +
+        "  vec3 n = normalize(vNor);\n" +
+        "  vec3 L = vec3(0.42, 0.72, 0.55);\n" +
+        "  vec3 V = normalize(uCam - vPos);\n" +
+        "  bool hor = abs(n.y) > 0.7;\n" +
+        "  vec2 uv = hor ? vPos.xz : vec2(vPos.x + vPos.z, vPos.y);\n" +
+        // шероховатость: море гладкое, плитка и панели полугладкие, штукатурка и трава матовые
+        "  float rough = m > 6.5 ? 0.55 : m > 5.5 ? 0.8 : m > 4.5 ? 0.12 : m > 3.5 ? 0.92 : m > 2.5 ? 0.6 : m > 1.5 ? 0.42 : m > 0.5 ? 0.35 : 0.7;\n" +
+        "  float nz = noise(uv * 1.7 + 31.0);\n" +
+        "  rough = clamp(rough + (nz - 0.5) * 0.35, 0.05, 1.0);\n" +
+        "  float cav = 1.0;\n" +
+        "  if (uBump > 0.5 && dist < 45.0) {\n" + // карта нормалей из шума, вблизи
+        "    float k = m > 4.5 && m < 5.5 ? 0.0 : m > 5.5 ? 0.12 : m > 3.5 ? 0.16 : 0.07;\n" +
+        "    float sc = m > 3.5 && m < 4.5 ? 2.3 : 3.6;\n" +
+        "    vec2 q = uv * sc;\n" +
+        "    float h0 = noise(q), hx = noise(q + vec2(0.35, 0.0)), hy = noise(q + vec2(0.0, 0.35));\n" +
+        "    vec3 T = hor ? vec3(1.0, 0.0, 0.0) : normalize(vec3(1.0, 0.0, 1.0));\n" +
+        "    vec3 B = hor ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);\n" +
+        "    float fade = 1.0 - smoothstep(25.0, 45.0, dist);\n" +
+        "    n = normalize(n - k * fade * ((hx - h0) * T + (hy - h0) * B) / 0.35);\n" +
+        "    cav = 0.86 + 0.14 * h0;\n" +
+        "  }\n" +
+        "  if (m > 4.5 && m < 5.5) {\n" + // море: нормаль от волн
+        "    vec2 p = vPos.xz * 0.35 + vec2(uTime * 0.35, uTime * 0.2);\n" +
+        "    float a = noise(p), b = noise(p + vec2(0.3, 0.0)), d = noise(p + vec2(0.0, 0.3));\n" +
+        "    n = normalize(vec3(-(b - a) * 1.6, 1.0, -(d - a) * 1.6));\n" +
+        "  }\n" +
+        "  float leaf = (m < 0.5 || (m > 3.5 && m < 4.5)) ? smoothstep(0.04, 0.2, c.g - max(c.r, c.b)) : 0.0;\n" +
+        "  float nl = dot(n, L);\n" +
+        "  float dif = mix(max(nl, 0.0), max((nl + 0.5) / 1.5, 0.0), leaf * 0.75);\n" +
+        // затенение: низ стен у земли и щели узоров
+        "  float ao = cav;\n" +
+        "  if (!hor) ao *= mix(0.62, 1.0, smoothstep(0.0, 1.2, vPos.y));\n" +
+        "  vec3 amb = mix(uAmbLow, uAmbHigh, n.y * 0.5 + 0.5);\n" +
+        "  vec3 lit = c * (amb * ao + uSun * dif * mix(1.0, ao, 0.5));\n" +
+        // просвет листвы против солнца
+        "  lit += c * uSun * leaf * 0.45 * pow(max(dot(-V, L), 0.0), 3.0);\n" +
+        // блик: острее у гладких, Френель у краёв
+        "  vec3 H = normalize(L + V);\n" +
+        "  float g = 1.0 - rough;\n" +
+        "  float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 5.0);\n" +
+        "  lit += uSun * pow(max(dot(n, H), 0.0), mix(6.0, 120.0, g * g)) * g * (0.3 + fres) * step(0.0, nl);\n" +
+        "  if (m > 4.5 && m < 5.5) lit = mix(lit, uFog * 1.05 + vec3(0.02, 0.05, 0.08), fres * 0.55);\n" + // небо в воде
+        "  c = mix(lit, c, vMat.x) + add;\n" +
         "  float fog = 1.0 - exp(-dist * uFogDen);\n" +
         "  gl_FragColor = vec4(mix(c, uFog, fog * (1.0 - vMat.x * 0.6)), 1.0);\n}\n";
 

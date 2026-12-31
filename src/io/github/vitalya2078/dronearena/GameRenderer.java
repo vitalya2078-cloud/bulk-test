@@ -18,7 +18,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final EnemyRenderer enemies = new EnemyRenderer();
     private final PostFx post = new PostFx(); // постобработка и качество: зона Claude Duet
 
-    private int worldProg, spriteProg, skyProg;
+    private int worldProg, worldFxProg, spriteProg, skyProg;
     private int worldVbo, shadowVbo, streamVbo;
     private Level shown; // какая карта сейчас в видеопамяти
     private FloatBuffer buf = alloc(1 << 16);
@@ -30,6 +30,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         // Контекст мог быть потерян: создаём всё заново.
         worldProg = program(Shaders.WORLD_V, Shaders.WORLD_F, "aPos", "aNor", "aCol", "aMat");
+        worldFxProg = program(Shaders.WORLD_FX_V, Shaders.WORLD_FX_F, "aPos", "aNor", "aCol", "aMat");
         spriteProg = program(Shaders.SPRITE_V, Shaders.SPRITE_F, "aPos", "aUv", "aCol");
         skyProg = program(Shaders.SKY_V, Shaders.SKY_F, "aPos", "aDir");
         int[] b = new int[3];
@@ -140,12 +141,14 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private static void number(int prog, String name, float v) { GLES20.glUniform1f(GLES20.glGetUniformLocation(prog, name), v); }
 
     private void useWorld() {
-        GLES20.glUseProgram(worldProg);
-        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(worldProg, "uVP"), 1, false, scene.vp, 0);
+        int p = Gfx.quality >= Gfx.MEDIUM ? worldFxProg : worldProg; // свет в каждой точке — с среднего качества
+        GLES20.glUseProgram(p);
+        GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(p, "uVP"), 1, false, scene.vp, 0);
         Level.Look k = shown.look;
-        color(worldProg, "uCam", scene.cam);
-        color(worldProg, "uAmbLow", k.ambLow); color(worldProg, "uAmbHigh", k.ambHigh); color(worldProg, "uSun", k.sun);
-        color(worldProg, "uFog", k.fog); number(worldProg, "uFogDen", k.fogDensity); number(worldProg, "uTime", game.time);
+        color(p, "uCam", scene.cam);
+        color(p, "uAmbLow", k.ambLow); color(p, "uAmbHigh", k.ambHigh); color(p, "uSun", k.sun);
+        color(p, "uFog", k.fog); number(p, "uFogDen", k.fogDensity); number(p, "uTime", game.time);
+        if (p == worldFxProg) number(p, "uBump", Gfx.quality >= Gfx.HIGH ? 1 : 0);
     }
 
     private void draw(Mesh m) {
