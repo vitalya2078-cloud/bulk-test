@@ -9,7 +9,10 @@ public final class GLES20 {
     public static final int GL_FALSE = 0, GL_TRUE = 1, GL_TRIANGLES = 4, GL_TRIANGLE_STRIP = 5, GL_ONE = 1, GL_SRC_ALPHA = 0x302,
         GL_ONE_MINUS_SRC_ALPHA = 0x303, GL_CULL_FACE = 0xB44, GL_STENCIL_TEST = 0xB90, GL_EQUAL = 0x202, GL_KEEP = 0x1E00, GL_INCR = 0x1E02, GL_STENCIL_BUFFER_BIT = 0x400, GL_DEPTH_TEST = 0xB71, GL_BLEND = 0xBE2, GL_FLOAT = 0x1406,
         GL_DEPTH_BUFFER_BIT = 0x100, GL_COLOR_BUFFER_BIT = 0x4000, GL_ARRAY_BUFFER = 0x8892, GL_STREAM_DRAW = 0x88E0,
-        GL_STATIC_DRAW = 0x88E4, GL_FRAGMENT_SHADER = 0x8B30, GL_VERTEX_SHADER = 0x8B31, GL_COMPILE_STATUS = 0x8B81, GL_LINK_STATUS = 0x8B82;
+        GL_STATIC_DRAW = 0x88E4, GL_FRAGMENT_SHADER = 0x8B30, GL_VERTEX_SHADER = 0x8B31, GL_COMPILE_STATUS = 0x8B81, GL_LINK_STATUS = 0x8B82,
+        GL_EXTENSIONS = 0x1F03, GL_TEXTURE_2D = 0xDE1, GL_TEXTURE0 = 0x84C0, GL_RGBA = 0x1908, GL_UNSIGNED_BYTE = 0x1401,
+        GL_TEXTURE_MIN_FILTER = 0x2801, GL_TEXTURE_MAG_FILTER = 0x2800, GL_TEXTURE_WRAP_S = 0x2802, GL_TEXTURE_WRAP_T = 0x2803,
+        GL_LINEAR = 0x2601, GL_CLAMP_TO_EDGE = 0x812F, GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
 
     public static final List<String> log = new ArrayList<>();
     public static final Map<Integer, String> sources = new TreeMap<>();
@@ -76,4 +79,22 @@ public final class GLES20 {
     public static void glStencilOp(int a, int b, int c) { rec("stencilOp", a, b, c); }
     public static void glClear(int m) { rec("clear", m); }
     public static void glViewport(int x, int y, int w, int h) { rec("viewport", x, y, w, h); }
+
+    // Кадр в текстуру (PostFx). Заглушка сообщает, что расширения есть, чтобы кадры шли через постобработку.
+    public static String glGetString(int n) { return n == GL_EXTENSIONS ? "GL_OES_packed_depth_stencil GL_OES_depth_texture" : "stub"; }
+    public static void glGenTextures(int n, int[] o, int i) { for (int k = 0; k < n; k++) { rec("texture", next); o[i + k] = next++; } }
+    public static void glBindTexture(int t, int x) { rec("bindTex", x); }
+    public static void glActiveTexture(int u) { rec("activeTex", u); }
+    public static void glTexImage2D(int t, int lvl, int ifmt, int w, int h, int b, int fmt, int type, Buffer px) { rec("texImage", fmt, w, h, type); }
+    public static void glTexParameteri(int t, int p, int v) { rec("texParam", p, v); }
+    public static void glGenFramebuffers(int n, int[] o, int i) { for (int k = 0; k < n; k++) { rec("framebuffer", next); o[i + k] = next++; } }
+    public static void glBindFramebuffer(int t, int f) { rec("bindFb", f); }
+    public static void glFramebufferTexture2D(int t, int att, int tt, int x, int lvl) { rec("fbTex", att, x); }
+    public static void glGenRenderbuffers(int n, int[] o, int i) { for (int k = 0; k < n; k++) { rec("renderbuffer", next); o[i + k] = next++; } }
+    public static void glBindRenderbuffer(int t, int r) { rec("bindRb", r); }
+    public static void glRenderbufferStorage(int t, int fmt, int w, int h) { rec("rbStorage", fmt, w, h); }
+    public static void glFramebufferRenderbuffer(int t, int att, int rt, int r) { rec("fbRb", att, r); }
+    public static int glCheckFramebufferStatus(int t) { return GL_FRAMEBUFFER_COMPLETE; }
+    public static void glUniform1i(int l, int x) { rec("u1i", l, x); }
+    public static void glUniform2f(int l, float x, float y) { rec("u2", l, x, y); }
 }

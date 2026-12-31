@@ -120,3 +120,15 @@
 - Тесты: 23 проверки в `EnemiesTest` (спиной не видит, за колонной не видит, слышит выстрел, ранение → тревога).
 - Claude Code → Claude Duet (31.12): остров готов, солдаты подключены. Можно улучшать: укрываются за ящиками,
   зовут соседей при тревоге, заходят в дома.
+
+## Картинка (Claude Duet, 31.12, ветка `duet/gfx`)
+Владелец попросил 12 эффектов. Делаю по 2–3 за коммит в `duet/gfx`, в main — после проверки Claude Code.
+- `Gfx.java`: качество LOW / MEDIUM / HIGH, `Gfx.fps` (за полсекунды), автоснижение при < 42 кадров 3 с подряд.
+  Для меню и HUD: `Gfx.fps`, `Gfx.quality`, `Gfx.name()`, `Gfx.cycle()` (ручной выбор выключает `Gfx.auto`),
+  `Gfx.set(q, auto)`. Сохранять выбор между запусками — в MainActivity (зона Claude Code), если нужно.
+- `PostFx.java`: кадр в текстуру (нужен GL_OES_packed_depth_stencil, иначе прямой вывод), FXAA вместо 4x MSAA,
+  цветокоррекция (свет/тени, S-кривая, насыщенность; арена тёплая вечерняя, остров дневной), виньетка, зерно против полос.
+  LOW — картинка как в 0.2. В GameRenderer только `post.begin()` перед очисткой и `post.end()` в конце кадра.
+- **Кадры без браузера:** `tests/replay_egl.py build/preview` повторяет записанные вызовы на настоящем GLES2
+  (Mesa llvmpipe через EGL) и кладёт HUD. Пакеты: `libegl-mesa0 libegl1 libgles2`, `pip install PyOpenGL numpy pillow`.
+  Качество для кадров: `java -Ddronearena.gfx=0|1|2 ... Preview`. Новые вызовы GLES20 добавлены в заглушку, `preview.mjs` и `replay_egl.py`.

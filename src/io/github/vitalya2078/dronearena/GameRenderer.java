@@ -16,6 +16,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final Controls controls;
     private final Scene scene = new Scene();
     private final EnemyRenderer enemies = new EnemyRenderer();
+    private final PostFx post = new PostFx(); // постобработка и качество: зона Claude Duet
 
     private int worldProg, spriteProg, skyProg;
     private int worldVbo, shadowVbo, streamVbo;
@@ -35,6 +36,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glGenBuffers(3, b, 0);
         worldVbo = b[0]; streamVbo = b[1]; shadowVbo = b[2];
         enemies.init();
+        post.init();
         GLES20.glEnable(GLES20.GL_CULL_FACE);
         shown = null;
         last = 0;
@@ -54,16 +56,19 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     @Override public void onSurfaceChanged(GL10 gl, int w, int h) {
         GLES20.glViewport(0, 0, w, h);
         aspect = (float) w / Math.max(1, h);
+        post.resize(w, h);
     }
 
     @Override public void onDrawFrame(GL10 gl) {
         long now = System.nanoTime();
         float dt = last == 0 ? 1 / 60f : (now - last) / 1e9f;
         last = now;
+        Gfx.frame(dt);
         controls.step(game, dt);
         if (shown != game.level) loadLevel();
         scene.frame(game, aspect);
 
+        post.begin();
         GLES20.glDepthMask(true);
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT | GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_STENCIL_BUFFER_BIT);
         GLES20.glDisable(GLES20.GL_BLEND);
@@ -102,6 +107,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             GLES20.glEnable(GLES20.GL_BLEND);
             draw(scene.weaponGlows, GLES20.GL_ONE);
         }
+        post.end(shown.look, game.time);
     }
 
     /** Тени построек: трафарет закрашивает каждую точку земли не больше одного раза. */
@@ -184,7 +190,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         return ByteBuffer.allocateDirect(floats * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     }
 
-    private static int program(String vs, String fs, String... attrs) {
+    static int program(String vs, String fs, String... attrs) {
         int p = GLES20.glCreateProgram();
         GLES20.glAttachShader(p, shader(GLES20.GL_VERTEX_SHADER, vs));
         GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, fs));
