@@ -54,6 +54,22 @@ final class Reflection {
 
     boolean wanted(Game g) { return ready && Gfx.quality >= Gfx.HIGH && g.level.id == Level.ISLAND; }
 
+    /** Видно ли море: хоть одна точка кольца воды вокруг острова попадает в кадр. Дома не учитываются. */
+    boolean seaInView(float[] sceneVp) {
+        for (int i = 0; i < 24; i++) {
+            double a = 2 * Math.PI * i / 24;
+            for (int k = 0; k < 2; k++) {
+                float r = Level.shore(a) + (k == 0 ? 3 : 40);
+                float x = (float) Math.cos(a) * r, z = (float) Math.sin(a) * r;
+                float cx = sceneVp[0] * x + sceneVp[4] * SEA_Y + sceneVp[8] * z + sceneVp[12];
+                float cy = sceneVp[1] * x + sceneVp[5] * SEA_Y + sceneVp[9] * z + sceneVp[13];
+                float cw = sceneVp[3] * x + sceneVp[7] * SEA_Y + sceneVp[11] * z + sceneVp[15];
+                if (cw > 0 && Math.abs(cx) < cw * 1.1f && Math.abs(cy) < cw * 1.1f) return true;
+            }
+        }
+        return false;
+    }
+
     /** Зеркальные матрица, камера и небо для прохода отражения. */
     void prepare(float[] sceneVp, float[] sceneCam, float[] sceneSky) {
         Matrix.multiplyMM(vp, 0, sceneVp, 0, mirror, 0);

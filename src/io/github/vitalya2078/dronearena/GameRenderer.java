@@ -18,7 +18,10 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final EnemyRenderer enemies = new EnemyRenderer();
     private final PostFx post = new PostFx(); // постобработка и качество: зона Claude Duet
     private final Reflection refl = new Reflection();
+    private final Ambience ambience = new Ambience();
+    private int softProg;
     private int width = 1, height = 1;
+    private final float[] shifted = new float[16];
 
     private int worldProg, worldFxProg, spriteProg, skyProg, skyFxProg;
     private int worldVbo, shadowVbo, streamVbo;
@@ -36,6 +39,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         spriteProg = program(Shaders.SPRITE_V, Shaders.SPRITE_F, "aPos", "aUv", "aCol");
         skyProg = program(Shaders.SKY_V, Shaders.SKY_F, "aPos", "aDir");
         skyFxProg = program(Shaders.SKY_V, Shaders.SKY_FX_F, "aPos", "aDir");
+        softProg = program(Shaders.SPRITE_V, Shaders.SOFT_F, "aPos", "aUv", "aCol");
         int[] b = new int[3];
         GLES20.glGenBuffers(3, b, 0);
         worldVbo = b[0]; streamVbo = b[1]; shadowVbo = b[2];
@@ -75,7 +79,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         if (shown != game.level) loadLevel();
         scene.frame(game, aspect);
 
-        boolean mirror = refl.wanted(game);
+        boolean mirror = refl.wanted(game) && refl.seaInView(scene.vp);
         if (mirror) { // отражение в море: зеркальный мир в текстуру половинного размера
             refl.prepare(scene.vp, scene.cam, scene.sky);
             refl.begin();
@@ -113,6 +117,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_BLEND);
         draw(scene.shadows, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         draw(scene.glows, GLES20.GL_ONE);
+        ambience.build(game, scene.cam, scene.vp);
+        draw(ambience.sprites, GLES20.GL_ONE);
 
         if (scene.weapon.size > 0) { // оружие не должно тонуть в стенах
             GLES20.glDepthMask(true);
@@ -123,7 +129,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             GLES20.glEnable(GLES20.GL_BLEND);
             draw(scene.weaponGlows, GLES20.GL_ONE);
         }
-        post.end(shown.look, game.time);
+        post.end(shown.look, game.time, scene.vp, scene.cam);
     }
 
     /** Тени построек: трафарет закрашивает каждую точку земли не больше одного раза. */
@@ -134,10 +140,27 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glStencilFunc(GLES20.GL_EQUAL, 0, 0xFF);
         GLES20.glStencilOp(GLES20.GL_KEEP, GLES20.GL_KEEP, GLES20.GL_INCR);
         GLES20.glDisable(GLES20.GL_CULL_FACE);
-        useSprites(GLES20.GL_ONE_MINUS_SRC_ALPHA);
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, shadowVbo);
-        attribs(Sprites.STRIDE, 3, 2, 4);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, scene.groundShadows.vertices());
+        if (Gfx.quality >= Gfx.HIGH) {
+            // Мягкие края: четыре прохода со сдвигом по земле, каждый со своей долей тени.
+            GLES20.glUseProgram(softProg);
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(softProg, "uAlpha"), 0.36f);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, shadowVbo);
+            attribs(Sprites.STRIDE, 3, 2, 4);
+            for (int k = 0; k < 4; k++) {
+                float ox = (k & 1) == 0 ? -0.14f : 0.14f, oz = (k & 2) == 0 ? -0.14f : 0.14f;
+                System.arraycopy(scene.vp, 0, shifted, 0, 16);
+                for (int r = 0; r < 4; r++) shifted[12 + r] += scene.vp[r] * ox + scene.vp[8 + r] * oz;
+                GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(softProg, "uVP"), 1, false, shifted, 0);
+                if (k > 0) GLES20.glClear(GLES20.GL_STENCIL_BUFFER_BIT);
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, scene.groundShadows.vertices());
+            }
+        } else {
+            useSprites(GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, shadowVbo);
+            attribs(Sprites.STRIDE, 3, 2, 4);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, scene.groundShadows.vertices());
+        }
         GLES20.glEnable(GLES20.GL_CULL_FACE);
         GLES20.glDisable(GLES20.GL_STENCIL_TEST);
         GLES20.glDisable(GLES20.GL_BLEND);

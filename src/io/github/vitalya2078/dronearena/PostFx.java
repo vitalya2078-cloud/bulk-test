@@ -20,6 +20,9 @@ final class PostFx {
     private int prog, vbo, fbo, tex, rb, w, h;
     private boolean supported, ready, active;
     private int uTex, uPx, uTime, uGain, uLift, uSat, uContrast, uVignette, uFxaa;
+    private int uRays, uSunUv, uRayCol, uBlur, uInvVP, uPrevVP;
+    private final float[] inv = new float[16], prevVp = new float[16], clip = new float[4];
+    private boolean havePrev;
 
     static final String V =
         "attribute vec2 aPos;\nvarying vec2 vUv;\n" +
@@ -29,6 +32,8 @@ final class PostFx {
         "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" +
         "uniform sampler2D uTex;\nuniform vec2 uPx;\nuniform float uTime;\nuniform vec3 uGain;\nuniform vec3 uLift;\n" +
         "uniform float uSat;\nuniform float uContrast;\nuniform float uVignette;\nuniform float uFxaa;\n" +
+        "uniform float uRays;\nuniform vec2 uSunUv;\nuniform vec3 uRayCol;\nuniform float uBlur;\n" +
+        "uniform mat4 uInvVP;\nuniform mat4 uPrevVP;\n" +
         "varying vec2 vUv;\n" +
         "const vec3 L = vec3(0.299, 0.587, 0.114);\n" +
         // FXAA (упрощённый вариант Т. Лоттса): размывает только вдоль найденного края.
@@ -52,7 +57,30 @@ final class PostFx {
         "  return (lb < lmin || lb > lmax) ? a : b;\n" +
         "}\n" +
         "void main(){\n" +
-        "  vec3 c = uFxaa > 0.5 ? fxaa(vUv) : texture2D(uTex, vUv).rgb;\n" +
+        "  vec3 c;\n" +
+        "  vec2 vel = vec2(0.0);\n" +
+        "  if (uBlur > 0.5) {\n" + // размытие при повороте камеры: где эта точка неба была в прошлом кадре
+        "    vec4 wp = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);\n" +
+        "    vec4 pp = uPrevVP * vec4(wp.xyz / wp.w, 1.0);\n" +
+        "    if (pp.w > 0.0) vel = clamp((vUv - (pp.xy / pp.w * 0.5 + 0.5)) * 0.35, -0.012, 0.012);\n" +
+        "  }\n" +
+        "  if (dot(vel, vel) > 1e-6) {\n" +
+        "    c = vec3(0.0);\n" +
+        "    for (int i = 0; i < 6; i++) c += texture2D(uTex, vUv - vel * (float(i) / 5.0 - 0.5)).rgb;\n" +
+        "    c /= 6.0;\n" +
+        "  } else c = uFxaa > 0.5 ? fxaa(vUv) : texture2D(uTex, vUv).rgb;\n" +
+        "  if (uRays > 0.01) {\n" + // объёмный свет: яркое небо у солнца тянется лучами к зрителю
+        "    vec2 st = (uSunUv - vUv) / 14.0;\n" +
+        "    vec2 q = vUv + st * fract(sin(dot(vUv, vec2(91.3, 47.7))) * 1753.1);\n" + // сдвиг вразнобой против полос
+        "    float acc = 0.0, wgt = 1.0;\n" +
+        "    for (int i = 0; i < 14; i++) {\n" +
+        "      q += st;\n" +
+        "      vec3 sm = texture2D(uTex, clamp(q, 0.001, 0.999)).rgb;\n" +
+        "      acc += max(dot(sm, L) - 0.7, 0.0) * wgt;\n" +
+        "      wgt *= 0.92;\n" +
+        "    }\n" +
+        "    c += uRayCol * acc * 0.3 * uRays;\n" +
+        "  }\n" +
         // Цветокоррекция: подъём теней, усиление светов, мягкая S-кривая, насыщенность.
         "  c = c * uGain + uLift * (1.0 - c);\n" +
         "  c = clamp(c, 0.0, 1.0);\n" +
@@ -68,6 +96,35 @@ final class PostFx {
         "  gl_FragColor = vec4(c, 1.0);\n" +
         "}\n";
 
+    private void project(float[] m, float x, float y, float z) {
+        for (int r = 0; r < 4; r++) clip[r] = m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r];
+    }
+
+    /** Обратная матрица 4×4 (по столбцам, как в OpenGL); false, если не обращается. */
+    static boolean invert(float[] m, float[] o) {
+        float[] t = new float[16];
+        t[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+        t[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+        t[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+        t[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+        t[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+        t[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+        t[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+        t[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+        t[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+        t[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+        t[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+        t[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+        t[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+        t[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+        t[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+        t[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+        float det = m[0] * t[0] + m[1] * t[4] + m[2] * t[8] + m[3] * t[12];
+        if (Math.abs(det) < 1e-12f) return false;
+        for (int i = 0; i < 16; i++) o[i] = t[i] / det;
+        return true;
+    }
+
     /** В onSurfaceCreated: контекст новый, всё старое пропало. */
     void init() {
         String ext = GLES20.glGetString(GLES20.GL_EXTENSIONS);
@@ -82,6 +139,13 @@ final class PostFx {
         uContrast = GLES20.glGetUniformLocation(prog, "uContrast");
         uVignette = GLES20.glGetUniformLocation(prog, "uVignette");
         uFxaa = GLES20.glGetUniformLocation(prog, "uFxaa");
+        uRays = GLES20.glGetUniformLocation(prog, "uRays");
+        uSunUv = GLES20.glGetUniformLocation(prog, "uSunUv");
+        uRayCol = GLES20.glGetUniformLocation(prog, "uRayCol");
+        uBlur = GLES20.glGetUniformLocation(prog, "uBlur");
+        uInvVP = GLES20.glGetUniformLocation(prog, "uInvVP");
+        uPrevVP = GLES20.glGetUniformLocation(prog, "uPrevVP");
+        havePrev = false;
         int[] b = new int[1];
         GLES20.glGenBuffers(1, b, 0);
         vbo = b[0];
@@ -132,8 +196,8 @@ final class PostFx {
     }
 
     /** После всего кадра, до HUD: выводит текстуру на экран с эффектами. */
-    void end(Level.Look look, float time) {
-        if (!active) return;
+    void end(Level.Look look, float time, float[] vp, float[] cam) {
+        if (!active) { havePrev = false; return; }
         GLES20.glBindFramebuffer(GL_FRAMEBUFFER, 0);
         GLES20.glViewport(0, 0, w, h);
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
@@ -156,6 +220,30 @@ final class PostFx {
             GLES20.glUniform3f(uLift, 0.01f, 0.018f, 0.035f);
             GLES20.glUniform1f(uSat, 1.12f);
         }
+        boolean high = Gfx.quality >= Gfx.HIGH;
+        // Объёмный свет: где солнце (на арене — планета) на экране и смотрит ли туда камера.
+        float sx, sy, sz;
+        if (look.planet > 0.5f) { sx = -0.45f; sy = 0.27f; sz = -0.85f; } else { sx = 0.42f; sy = 0.72f; sz = 0.55f; }
+        float rays = 0;
+        if (high) {
+            project(vp, cam[0] + sx * 100, cam[1] + sy * 100, cam[2] + sz * 100);
+            if (clip[3] > 0) {
+                float u = clip[0] / clip[3] * 0.5f + 0.5f, v = clip[1] / clip[3] * 0.5f + 0.5f;
+                float off = Math.max(Math.abs(u - 0.5f), Math.abs(v - 0.5f));
+                rays = Math.max(0, Math.min(1, (1.3f - off) / 0.6f));
+                GLES20.glUniform2f(uSunUv, u, v);
+            }
+        }
+        GLES20.glUniform1f(uRays, rays);
+        if (look.planet > 0.5f) GLES20.glUniform3f(uRayCol, 1.0f, 0.62f, 0.45f);
+        else GLES20.glUniform3f(uRayCol, 1.0f, 0.93f, 0.78f);
+        // Размытие при повороте: нужна матрица прошлого кадра.
+        boolean blur = high && havePrev && invert(vp, inv);
+        GLES20.glUniform1f(uBlur, blur ? 1 : 0);
+        GLES20.glUniformMatrix4fv(uInvVP, 1, false, blur ? inv : vp, 0);
+        GLES20.glUniformMatrix4fv(uPrevVP, 1, false, havePrev ? prevVp : vp, 0);
+        System.arraycopy(vp, 0, prevVp, 0, 16);
+        havePrev = true;
         GLES20.glUniform1f(uContrast, 0.22f);
         GLES20.glUniform1f(uVignette, 0.32f);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo);

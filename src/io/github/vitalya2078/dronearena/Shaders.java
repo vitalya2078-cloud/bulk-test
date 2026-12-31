@@ -146,7 +146,8 @@ final class Shaders {
         "  if (m > 4.5 && m < 5.5) {\n" + // небо в воде; на высоком качестве — настоящее отражение
         "    vec3 sky = uFog * 1.05 + vec3(0.02, 0.05, 0.08);\n" +
         "    if (uReflOn > 0.5) sky = texture2D(uRefl, gl_FragCoord.xy * uInvRes + n.xz * 0.035).rgb;\n" +
-        "    lit = mix(lit, sky, fres * 0.6 + uReflOn * 0.18);\n" +
+        "    float keep = mix(0.5, 1.0, 1.0 - smoothstep(40.0, 160.0, dist));\n" + // вдали меньше неба, вода темнее
+        "    lit = mix(lit, sky, (fres * 0.6 + uReflOn * 0.18) * keep) * mix(0.82, 1.0, keep);\n" +
         "  }\n" +
         "  c = mix(lit, c, vMat.x) + add;\n" +
         "  float fog = 1.0 - exp(-dist * uFogDen);\n" +
@@ -162,6 +163,13 @@ final class Shaders {
         "void main(){\n" +
         "  float a = clamp(1.0 - dot(vUv, vUv), 0.0, 1.0);\n" +
         "  gl_FragColor = vec4(vCol.rgb + vec3(a * a * a * 0.6) * step(0.1, vCol.r + vCol.g + vCol.b), vCol.a * a * a);\n}\n";
+
+    /** Мягкие тени (зона Claude Duet): тот же спрайт, но с общей долей прозрачности uAlpha на проход. */
+    static final String SOFT_F = PREC +
+        "varying vec2 vUv;\nvarying vec4 vCol;\nuniform float uAlpha;\n" +
+        "void main(){\n" +
+        "  float a = clamp(1.0 - dot(vUv, vUv), 0.0, 1.0);\n" +
+        "  gl_FragColor = vec4(vCol.rgb, vCol.a * a * a * uAlpha);\n}\n";
 
     static final String SKY_V =
         "attribute vec2 aPos;\nattribute vec3 aDir;\nvarying vec3 vDir;\n" +
