@@ -59,7 +59,11 @@ public final class GLES20 {
     public static int glGetUniformLocation(int p, String n) { rec("location", next, p, n); return next++; }
     public static void glUseProgram(int p) { rec("use", p); }
     public static void glUniformMatrix4fv(int l, int n, boolean t, float[] v, int o) { rec("mat4", l, b64(FloatBuffer.wrap(v, o, 16), 16)); }
-    public static void glUniform3fv(int l, int n, float[] v, int o) { glUniform3f(l, v[o], v[o + 1], v[o + 2]); }
+    public static void glUniform3fv(int l, int n, float[] v, int o) {
+        if (n == 1) { glUniform3f(l, v[o], v[o + 1], v[o + 2]); return; }
+        rec("u3v", l, b64(FloatBuffer.wrap(v, o, n * 3), n * 3));
+    }
+    public static void glUniform4fv(int l, int n, float[] v, int o) { rec("u4v", l, b64(FloatBuffer.wrap(v, o, n * 4), n * 4)); }
     public static void glUniform3f(int l, float x, float y, float z) { rec("u3", l, x, y, z); }
     public static void glUniform1f(int l, float x) { rec("u1", l, x); }
     public static void glGenBuffers(int n, int[] o, int i) { for (int k = 0; k < n; k++) { rec("buffer", next); o[i + k] = next++; } }

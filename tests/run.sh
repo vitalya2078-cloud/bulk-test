@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 O=build/test; rm -rf "$O"; mkdir -p "$O"
 S=src/io/github/vitalya2078/dronearena
-javac -nowarn -encoding UTF-8 -d "$O" $S/{Game,Level,Nav,Enemies,EnemyRenderer,GameRenderer,Gfx,PostFx,Reflection,Ambience,HdriSky,Textures,Mesh,Sprites,Shaders,Scene,Controls,Hud}.java \
+javac -nowarn -encoding UTF-8 -d "$O" $S/{Game,Level,Nav,Enemies,EnemyRenderer,GameRenderer,Gfx,PostFx,Reflection,Ambience,HdriSky,Textures,CharModel,Mesh,Sprites,Shaders,Scene,Controls,Hud}.java \
   $(find tests -name '*.java')
 export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8"
 java -cp "$O" io.github.vitalya2078.dronearena.LogicTest

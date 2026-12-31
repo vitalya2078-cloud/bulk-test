@@ -329,15 +329,22 @@ final class Scene {
 
     // ------------------------------------------------------------ кадр
 
+    /** В этом кадре героя рисует модель (EnemyRenderer.drawHero), а не кубики. */
+    boolean heroModel;
+
     void frame(Game g, float aspect) {
         camera(g, aspect);
         actors.clear(); weapon.clear(); shadows.clear(); glows.clear(); weaponGlows.clear();
+        heroModel = false;
 
         if (g.state != Game.OVER) {
             if (g.thirdPerson) {
                 float dx = cam[0] - g.px, dy = cam[1] - 1.3f, dz = cam[2] - g.pz;
                 // Прижало к стене: камера почти в голове, героя не рисуем.
-                if (dx * dx + dy * dy + dz * dz > 1.3f * 1.3f) hero(g);
+                if (dx * dx + dy * dy + dz * dz > 1.3f * 1.3f) {
+                    if (CharModel.available()) heroModel = true; // синий солдат-модель рисует EnemyRenderer (Claude Duet)
+                    else hero(g);
+                }
                 shadows.shadow(g.px, g.pz, 0.75f, 0.75f, 0.7f);
             } else if (g.state != Game.MENU) {
                 firstPersonGun(g);

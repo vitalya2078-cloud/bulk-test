@@ -75,6 +75,8 @@ for name in meta['names']:
         elif f == 'viewport': G.glViewport(*a)
         elif f == 'frontFace': G.glFrontFace(a[0])
         elif f == 'texture': o[a[0]] = G.glGenTextures(1)
+        elif f == 'u3v': G.glUniform3fv(o.get(a[0], -1), len(base64.b64decode(a[1])) // 12, np.frombuffer(base64.b64decode(a[1]), '<f4'))
+        elif f == 'u4v': G.glUniform4fv(o.get(a[0], -1), len(base64.b64decode(a[1])) // 16, np.frombuffer(base64.b64decode(a[1]), '<f4'))
         elif f == 'mipmap': G.glGenerateMipmap(G.GL_TEXTURE_2D)
         elif f == 'bindTex': G.glBindTexture(G.GL_TEXTURE_2D, o.get(a[0], 0))
         elif f == 'activeTex': G.glActiveTexture(a[0])

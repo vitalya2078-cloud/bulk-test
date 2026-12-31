@@ -17,7 +17,11 @@ final class Textures {
         Image(int w, int h, byte[] rgba) { this.w = w; this.h = h; this.rgba = rgba; }
     }
 
-    interface Decoder { Image decode(String name); }
+    interface Decoder {
+        Image decode(String name);
+        /** Файл res/raw/<name> целиком (модели); null — нет. */
+        byte[] raw(String name);
+    }
 
     static Decoder decoder;
 

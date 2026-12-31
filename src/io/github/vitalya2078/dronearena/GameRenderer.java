@@ -63,6 +63,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         shown = game.level;
         Level.Look k = shown.look;
         enemies.setFog(k.fog[0], k.fog[1], k.fog[2], k.fogDensity);
+        enemies.setLight(k.sun, k.ambHigh);
         scene.buildWorld(game);
         upload(worldVbo, scene.world.v, scene.world.size, GLES20.GL_STATIC_DRAW);
         upload(shadowVbo, scene.groundShadows.v, scene.groundShadows.size, GLES20.GL_STATIC_DRAW);
@@ -119,6 +120,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         useWorld();
         draw(scene.actors);
         enemies.draw(scene.vp, scene.cam, game);
+        if (scene.heroModel) enemies.drawHero(scene.vp, scene.cam, game);
 
         GLES20.glDepthMask(false);
         GLES20.glEnable(GLES20.GL_BLEND);

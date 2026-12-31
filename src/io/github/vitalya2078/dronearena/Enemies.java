@@ -36,6 +36,8 @@ public final class Enemies {
         // где видел его последний раз, маршрут (x0,z0,x1,z1,...), шаг анимации ходьбы.
         public float yaw, aware, lastX, lastZ, modeT, walk, reactT;
         public int mode, routeIdx, burst;
+        /** Для модели: скорость шага сейчас (м/с) и сколько ещё держать позу выстрела (с). */
+        public float speedNow, shotT;
         public float[] route;
         // Обход домов: путь, текущая точка, цель пути, время до пересчёта.
         float[] path;
@@ -187,6 +189,7 @@ public final class Enemies {
             Drone d = drones.get(i);
             d.spin += dt * (d.type == HEAVY ? 1.2f : 2.5f);
             if (d.flash > 0) d.flash -= dt;
+            if (d.shotT > 0) d.shotT -= dt;
             if (d.type == SOLDIER) {
                 updateSoldier(d, i, dt, active);
                 keepOutOfBoxes(d);
@@ -313,6 +316,7 @@ public final class Enemies {
         clampToArena(d);
         d.y = d.baseY;
         d.walk += speed * dt * 3.2f;
+        d.speedNow = speed;
     }
 
     /** Видит ли солдат игрока прямо сейчас: дальность, конус, препятствия. */
@@ -364,6 +368,7 @@ public final class Enemies {
         if (d.fireT > 0) return;
         if (d.burst <= 0) d.burst = 3;
         d.burst--;
+        d.shotT = 0.5f;
         d.fireT = d.burst > 0 ? 0.12f : 1.4f + rnd.nextFloat() * 0.8f;
         float fx = (float) -Math.sin(d.yaw), fz = (float) -Math.cos(d.yaw);
         float sx = d.x + fx * 0.6f, sy = 1.35f, sz = d.z + fz * 0.6f;

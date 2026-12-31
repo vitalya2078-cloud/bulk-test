@@ -11,6 +11,23 @@ final class TexturesAndroid implements Textures.Decoder {
     private final Context ctx;
     TexturesAndroid(Context ctx) { this.ctx = ctx.getApplicationContext(); }
 
+    @Override public byte[] raw(String name) {
+        int id = ctx.getResources().getIdentifier(name, "raw", ctx.getPackageName());
+        if (id == 0) return null;
+        InputStream in = null;
+        try {
+            in = ctx.getResources().openRawResource(id);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            return out.toByteArray();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignored) { }
+        }
+    }
+
     @Override public Textures.Image decode(String name) {
         int id = ctx.getResources().getIdentifier(name, "raw", ctx.getPackageName());
         if (id == 0) return null;

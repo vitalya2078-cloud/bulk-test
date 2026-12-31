@@ -77,6 +77,10 @@ public final class Preview implements Hud.Pen {
         String sky = System.getProperty("dronearena.sky"); // кадры с небом HDRI (Claude Duet)
         if (sky != null) HdriSky.load(new FileInputStream(sky));
         Textures.decoder = new Textures.Decoder() { // картинки из res/raw, как на телефоне
+            public byte[] raw(String name) {
+                try { File f = new File("res/raw/" + name + ".bin"); return f.exists() ? Files.readAllBytes(f.toPath()) : null; }
+                catch (IOException e) { return null; }
+            }
             public Textures.Image decode(String name) {
                 try {
                     File f = new File("res/raw/" + name + ".jpg");

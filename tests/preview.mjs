@@ -25,7 +25,7 @@ try {
         link: p => { gl.linkProgram(o[p]); if (!gl.getProgramParameter(o[p], gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(o[p])); },
         location: (i, p, n) => { o[i] = gl.getUniformLocation(o[p], n); if (!o[i]) throw new Error('нет uniform ' + n); },
         use: p => gl.useProgram(o[p]), mat4: (l, v) => gl.uniformMatrix4fv(o[l], false, fl(v)),
-        u3: (l, x, y, z) => gl.uniform3f(o[l], x, y, z), u1: (l, x) => gl.uniform1f(o[l], x),
+        u3: (l, x, y, z) => gl.uniform3f(o[l], x, y, z), u3v: (l, d) => gl.uniform3fv(o[l], fl(d)), u4v: (l, d) => gl.uniform4fv(o[l], fl(d)), u1: (l, x) => gl.uniform1f(o[l], x),
         buffer: i => o[i] = gl.createBuffer(), bind: b => gl.bindBuffer(AB, o[b]), data: (v, u) => gl.bufferData(AB, fl(v), u),
         on: i => gl.enableVertexAttribArray(i), off: i => gl.disableVertexAttribArray(i),
         pointer: (i, n, s, f) => gl.vertexAttribPointer(i, n, gl.FLOAT, false, s, f), draw: (m, f, n) => gl.drawArrays(m, f, n),

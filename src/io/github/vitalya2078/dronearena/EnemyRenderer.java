@@ -65,6 +65,14 @@ public final class EnemyRenderer {
         "  gl_FragColor = vec4(mix(c, uFog, f * 0.8), 1.0);\n" +
         "}\n";
 
+    private final CharModel figure = new CharModel();
+    private float[] sun = {1, 1, 1}, amb = {0.5f, 0.5f, 0.5f};
+    private final float[] fogC = new float[3], hand = new float[3];
+    private float[] hands = new float[48];
+
+    /** Свет уровня для солдат-моделей. */
+    public void setLight(float[] sun, float[] amb) { this.sun = sun; this.amb = amb; }
+
     public void setFog(float r, float g, float b, float density) {
         fogR = r; fogG = g; fogB = b; fogDen = density;
     }
@@ -72,6 +80,7 @@ public final class EnemyRenderer {
     /** Создать шейдер и модели. Вызывать в GL-потоке. */
     public void init() {
         program = link(VS, FS);
+        figure.init(); // модель солдата, если есть res/raw/soldier.bin
         aPos = GLES20.glGetAttribLocation(program, "aPos");
         aNor = GLES20.glGetAttribLocation(program, "aNor");
         uMvp = GLES20.glGetUniformLocation(program, "uMvp");
@@ -101,7 +110,12 @@ public final class EnemyRenderer {
         GLES20.glEnableVertexAttribArray(aNor);
 
         float t = game.time;
-        for (int i = 0; i < game.drones.size(); i++) drawDrone(game.drones.get(i), t, game.px, game.pz);
+        boolean models = collector == null && figure.ready();
+        for (int i = 0; i < game.drones.size(); i++) {
+            Enemies.Drone d = game.drones.get(i);
+            if (models && d.type == Enemies.SOLDIER) continue; // ниже, моделью
+            drawDrone(d, t, game.px, game.pz);
+        }
 
         // Вражеские заряды: пульсирующие красные ромбы.
         for (int i = 0; i < game.shots.size(); i++) {
@@ -116,6 +130,85 @@ public final class EnemyRenderer {
             part(OCTA, s.x, s.y, s.z, t * 400f, 0, 0, 0, 0, k, k, k, 1f, 0.15f, 0.3f, 1f);
         }
 
+        GLES20.glDisableVertexAttribArray(aPos);
+        GLES20.glDisableVertexAttribArray(aNor);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        if (models) soldierModels(viewProj, cam, game);
+    }
+
+    /** Герой в виде от третьего лица: синий солдат, бег и шаг по скорости, стоя держит автомат наготове. */
+    public void drawHero(float[] vp, float[] cam, Game g) {
+        if (!figure.ready()) return;
+        fogC[0] = fogR; fogC[1] = fogG; fogC[2] = fogB;
+        int clip; float ct;
+        float cycle = (float) (g.walkPhase / (Math.PI * 2));
+        if (g.moveAmount > 0.65f) { clip = CharModel.RUN; ct = cycle * CharModel.duration(clip); }
+        else if (g.moveAmount > 0.1f) { clip = CharModel.WALK; ct = cycle * CharModel.duration(clip); }
+        else if (g.recoil > 0) { clip = CharModel.SHOOT; ct = 0.12f + (1f - Math.min(1f, g.recoil)) * 0.2f; }
+        else { clip = CharModel.SHOOT; ct = 0.12f; }
+        figure.begin(vp, cam, sun, amb, fogC, fogDen);
+        figure.draw(g.px, 0, g.pz, g.yaw, 0, clip, ct, true, 0f);
+        figure.hand(hand);
+        figure.end();
+        GLES20.glUseProgram(program);
+        GLES20.glEnableVertexAttribArray(aPos);
+        GLES20.glEnableVertexAttribArray(aNor);
+        white = false;
+        float ry = (float) Math.toDegrees(g.yaw);
+        part(CUBE, hand[0], hand[1], hand[2], ry, 0, 0.02f, -0.24f, 0, 0.08f, 0.11f, 0.66f, 0.2f, 0.22f, 0.3f, 0f);
+        part(CUBE, hand[0], hand[1], hand[2], ry, 0, 0.03f, -0.58f, 0, 0.05f, 0.05f, 0.08f, 0.25f, 0.9f, 1f, 1f);
+        GLES20.glDisableVertexAttribArray(aPos);
+        GLES20.glDisableVertexAttribArray(aNor);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+    }
+
+    /** Солдаты моделью: шаг, бег, прицел, стойка; потом автомат у кисти и знаки над головой кубиками. */
+    private void soldierModels(float[] vp, float[] cam, Game game) {
+        int n = 0;
+        for (int i = 0; i < game.drones.size(); i++) if (game.drones.get(i).type == Enemies.SOLDIER) n++;
+        if (n == 0) return;
+        fogC[0] = fogR; fogC[1] = fogG; fogC[2] = fogB;
+        float t = game.time;
+        if (hands.length < n * 3) hands = new float[n * 3];
+        figure.begin(vp, cam, sun, amb, fogC, fogDen);
+        int k = 0;
+        for (int i = 0; i < game.drones.size(); i++) {
+            Enemies.Drone d = game.drones.get(i);
+            if (d.type != Enemies.SOLDIER) continue;
+            int clip; float ct;
+            float cycle = (float) (d.walk / (Math.PI * 2));
+            if (d.speedNow > 2.4f) { clip = CharModel.RUN; ct = cycle * CharModel.duration(clip); }
+            else if (d.speedNow > 0.2f) { clip = CharModel.WALK; ct = cycle * CharModel.duration(clip); }
+            else if (d.shotT > 0) { clip = CharModel.SHOOT; ct = (0.5f - d.shotT) * 1.2f; }
+            else if (d.mode == Enemies.ALERT) { clip = CharModel.SHOOT; ct = 0.12f; } // держит прицел
+            else { clip = CharModel.IDLE; ct = t + d.phase; }
+            figure.draw(d.x, 0, d.z, d.yaw, 0, clip, ct, false, d.flash > 0 ? 0.8f : 0f);
+            figure.hand(hand);
+            System.arraycopy(hand, 0, hands, k * 3, 3);
+            k++;
+        }
+        figure.end();
+        GLES20.glUseProgram(program);
+        GLES20.glEnableVertexAttribArray(aPos);
+        GLES20.glEnableVertexAttribArray(aNor);
+        k = 0;
+        for (int i = 0; i < game.drones.size(); i++) {
+            Enemies.Drone d = game.drones.get(i);
+            if (d.type != Enemies.SOLDIER) continue;
+            white = false;
+            float ry = (float) Math.toDegrees(d.yaw);
+            float hx = hands[k * 3], hy = hands[k * 3 + 1], hz = hands[k * 3 + 2];
+            k++;
+            // автомат: из кисти вперёд, по направлению взгляда
+            part(CUBE, hx, hy, hz, ry, 0, 0.02f, -0.22f, 0, 0.07f, 0.1f, 0.62f, 0.12f, 0.12f, 0.13f, 0f);
+            part(CUBE, hx, hy, hz, ry, 0, -0.09f, -0.12f, 0, 0.05f, 0.14f, 0.07f, 0.12f, 0.12f, 0.13f, 0f);
+            if (d.mode == Enemies.ALERT || d.mode == Enemies.SUSPICIOUS) {
+                float s = d.mode == Enemies.ALERT ? 1f : 0.75f;
+                float r = 1f, g = d.mode == Enemies.ALERT ? 0.15f : 0.6f, b = 0.1f;
+                part(CUBE, d.x, 0, d.z, ry, 0, 2.22f, 0, 0, 0.08f * s, 0.3f * s, 0.08f * s, r, g, b, 1f);
+                part(CUBE, d.x, 0, d.z, ry, 0, 2.22f - 0.26f * s, 0, 0, 0.08f * s, 0.08f * s, 0.08f * s, r, g, b, 1f);
+            }
+        }
         GLES20.glDisableVertexAttribArray(aPos);
         GLES20.glDisableVertexAttribArray(aNor);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);

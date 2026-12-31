@@ -2,7 +2,7 @@ package io.github.vitalya2078.dronearena;
 
 /** Шейдеры GLSL ES 1.00. Те же строки использует предпросмотр в браузере (tests/preview.mjs). */
 final class Shaders {
-    private static final String PREC =
+    static final String PREC =
         "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n";
 
     static final String WORLD_V =
