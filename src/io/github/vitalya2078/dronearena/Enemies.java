@@ -50,6 +50,9 @@ public final class Enemies {
     }
 
     public final ArrayList<Drone> drones = new ArrayList<>();
+    /** Павшие солдаты для картинки: x, z, yaw, сколько секунд назад. Через FALLEN_LIFE исчезают. */
+    public final ArrayList<float[]> fallen = new ArrayList<>();
+    static final float FALLEN_LIFE = 6f;
 
     private final Game g;
     private final Random rnd;
@@ -98,6 +101,7 @@ public final class Enemies {
 
     void clear() {
         drones.clear();
+        fallen.clear();
         toSpawnScout = toSpawnHeavy = toSpawnDiver = 0;
     }
 
@@ -185,6 +189,7 @@ public final class Enemies {
 
     /** @param active false на заставке и после поражения: враги летают, но не стреляют. */
     void update(float dt, boolean active) {
+        for (int i = fallen.size() - 1; i >= 0; i--) if ((fallen.get(i)[3] += dt) > FALLEN_LIFE) fallen.remove(i);
         for (int i = drones.size() - 1; i >= 0; i--) {
             Drone d = drones.get(i);
             d.spin += dt * (d.type == HEAVY ? 1.2f : 2.5f);
@@ -536,6 +541,7 @@ public final class Enemies {
         g.burst(d.x, d.y, d.z, 5, 1f, 0.95f, 0.6f, 4f);
         if (d.hp > 0) return;
         drones.remove(d);
+        if (d.type == SOLDIER) fallen.add(new float[]{d.x, d.z, d.yaw, 0f});
         g.kills++;
         g.score += d.scoreValue();
         if (d.type == HEAVY) g.burst(d.x, d.y, d.z, 40, 1f, 0.55f, 0.1f, 9f);

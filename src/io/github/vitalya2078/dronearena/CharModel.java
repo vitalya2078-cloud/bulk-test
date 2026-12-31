@@ -90,7 +90,8 @@ final class CharModel {
         "  vec3 V = normalize(uCam - vW);\n" +
         "  float d = max(dot(n, L), 0.0);\n" +
         "  float rim = pow(1.0 - max(dot(n, V), 0.0), 3.0);\n" +
-        "  vec3 c = vC * (uAmb * (0.75 + 0.25 * n.y) + uSun * d * 1.1) + rim * 0.12 * uAmb;\n" +
+        "  vec3 base = vC * 1.5 + 0.05;\n" + // модель тёмная: светлее, чтобы читалась у стены и в тени
+        "  vec3 c = base * (uAmb * (0.95 + 0.3 * n.y) + uSun * d * 1.1) + rim * 0.35 * uAmb;\n" +
         "  c += uSun * pow(max(dot(n, normalize(L + V)), 0.0), 24.0) * 0.12;\n" +
         "  c = mix(c, vec3(1.0), uFlash);\n" +
         "  float f = 1.0 - exp(-length(vW - uCam) * uFogDen);\n" +
