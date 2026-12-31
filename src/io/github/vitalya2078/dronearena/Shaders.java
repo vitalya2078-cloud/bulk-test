@@ -2,7 +2,7 @@ package io.github.vitalya2078.dronearena;
 
 /** Шейдеры GLSL ES 1.00. Те же строки использует предпросмотр в браузере (tests/preview.mjs). */
 final class Shaders {
-    private static final String PREC =
+    static final String PREC =
         "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n";
 
     static final String WORLD_V =
@@ -87,19 +87,56 @@ final class Shaders {
     static final String WORLD_FX_V =
         "attribute vec3 aPos;\nattribute vec3 aNor;\nattribute vec3 aCol;\nattribute vec2 aMat;\n" +
         "uniform mat4 uVP;\n" +
-        "varying vec3 vPos;\nvarying vec3 vNor;\nvarying vec3 vBase;\nvarying vec2 vMat;\n" +
-        "void main(){ vPos = aPos; vNor = aNor; vBase = aCol; vMat = aMat; gl_Position = uVP * vec4(aPos, 1.0); }\n";
+        "varying vec3 vPos;\nvarying vec3 vNor;\nvarying vec3 vBase;\nvarying vec2 vMat;\nvarying float vTex;\n" +
+        "void main(){ vPos = aPos; vNor = aNor; vBase = aCol; vMat = aMat; gl_Position = uVP * vec4(aPos, 1.0);\n" +
+        // какую картинку взять (Textures): по узору, нормали и цвету из уровня; 0 — без картинки
+        "  float m = aMat.y, lum = dot(aCol, vec3(0.3, 0.59, 0.11));\n" +
+        "  float sat = max(aCol.r, max(aCol.g, aCol.b)) - min(aCol.r, min(aCol.g, aCol.b));\n" +
+        "  vTex = 0.0;\n" +
+        "  if (m > 6.5 && m < 7.5) vTex = 7.0;\n" + // черепица (цвет крыши из уровня)
+        "  else if (m > 5.5 && m < 6.5) vTex = 5.0;\n" + // доски
+        "  else if (m > 3.5 && m < 4.5) {\n" +
+        "    if (aNor.y > 0.7) {\n" +
+        "      if (aCol.g > aCol.r + 0.03 && aCol.g > aCol.b) vTex = 1.0;\n" + // трава
+        "      else if (aCol.r > 0.55 && aCol.r > aCol.b + 0.15 && lum > 0.5) vTex = 2.0;\n" + // песок, грунт
+        "      else if (sat < 0.07 && lum < 0.5) vTex = 3.0;\n" + // асфальт, камень
+        "      else if (aCol.r > aCol.b + 0.1 && lum < 0.5) vTex = 5.0;\n" + // пол из досок
+        "    } else if (aNor.y > -0.5) {\n" +
+        "      if (aCol.r > aCol.g + 0.1 && aCol.r > aCol.b + 0.15 && lum < 0.6) vTex = 4.0;\n" + // кирпич
+        "      else if (aCol.r > aCol.b + 0.08 && lum < 0.45) vTex = 5.0;\n" + // дерево
+        "      else vTex = 6.0;\n" + // штукатурка, бетон
+        "    }\n" +
+        "  }\n}\n";
 
     static final String WORLD_FX_F = PREC +
         "uniform vec3 uCam;\nuniform vec3 uFog;\nuniform float uFogDen;\nuniform float uTime;\n" +
         "uniform vec3 uAmbLow;\nuniform vec3 uAmbHigh;\nuniform vec3 uSun;\nuniform float uBump;\n" +
         "uniform float uClip;\nuniform float uReflOn;\nuniform sampler2D uRefl;\nuniform vec2 uInvRes;\n" +
-        "varying vec3 vPos;\nvarying vec3 vNor;\nvarying vec3 vBase;\nvarying vec2 vMat;\n" + NOISE + PATTERNS +
+        "uniform float uTexOn;\nuniform sampler2D uT1, uT2, uT3, uT4, uT5, uT6, uT7;\n" +
+        "varying vec3 vPos;\nvarying vec3 vNor;\nvarying vec3 vBase;\nvarying vec2 vMat;\nvarying float vTex;\n" + NOISE + PATTERNS +
+        // картинка поверхности: проекция по главной оси нормали, масштаб в метрах на повтор
+        "vec3 surface(float id, vec3 nn){\n" +
+        "  vec3 a = abs(nn);\n" +
+        "  vec2 p = a.y >= max(a.x, a.z) ? vPos.xz : a.x > a.z ? vec2(vPos.z, vPos.y) : vec2(vPos.x, vPos.y);\n" +
+        "  if (id < 1.5) return texture2D(uT1, p / 4.0).rgb;\n" +
+        "  if (id < 2.5) return texture2D(uT2, p / 4.0).rgb;\n" +
+        "  if (id < 3.5) return texture2D(uT3, p / 3.0).rgb;\n" +
+        "  if (id < 4.5) return texture2D(uT4, p / 2.0).rgb;\n" +
+        "  if (id < 5.5) return texture2D(uT5, p / 2.5).rgb;\n" +
+        "  if (id < 6.5) return texture2D(uT6, p / 2.5).rgb;\n" +
+        "  return texture2D(uT7, p / 2.5).rgb;\n}\n" +
         "void main(){\n" +
         "  if (vPos.y < uClip) discard;\n" + // проход отражения: всё, что под водой, не рисуем
         "  float dist = length(vPos - uCam);\n" +
         "  vec3 add;\n" +
-        "  vec3 c = pattern(vBase, dist, add);\n" +
+        "  vec3 c;\n" +
+        "  if (uTexOn > 0.5 && vTex > 0.5) {\n" + // настоящая картинка вместо раскраски кодом
+        "    vec3 t = mix(vec3(1.0), surface(vTex, vNor) * 2.0, 1.35 - smoothstep(40.0, 140.0, dist) * 0.7);\n" +
+        // трава, песок, асфальт, стены: крупные пятна кодом + мелкий узор с картинки; доски и черепица — только картинка
+        "    bool own = (vTex > 4.5 && vTex < 5.5) || vTex > 6.5;\n" +
+        "    c = (own ? vBase : pattern(vBase, dist, add)) * max(t, vec3(0.0));\n" +
+        "    add = vec3(0.0);\n" +
+        "  } else c = pattern(vBase, dist, add);\n" +
         "  float m = vMat.y;\n" +
         "  vec3 n = normalize(vNor);\n" +
         "  vec3 L = vec3(0.42, 0.72, 0.55);\n" +
