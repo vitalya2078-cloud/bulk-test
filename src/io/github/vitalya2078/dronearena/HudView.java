@@ -21,7 +21,7 @@ final class HudView extends View implements Hud.Pen {
     private final RectF rect = new RectF();
     private final Typeface bold = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     private final Typeface plain = Typeface.create("sans-serif-condensed", Typeface.NORMAL);
-    private int edgeColor;
+    private int edgeColor, savedGfx;
     private final int[] saved;
     private final android.graphics.Path path = new android.graphics.Path();
     private Canvas canvas;
@@ -32,7 +32,11 @@ final class HudView extends View implements Hud.Pen {
         this.controls = controls;
         this.prefs = prefs;
         saved = game.bests.clone();
+        savedGfx = gfx();
     }
+
+    /** Выбор качества: -1 — авто, иначе Gfx.quality. */
+    private static int gfx() { return Gfx.auto ? -1 : Gfx.quality; }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { controls.resize(w, h); edgeColor = 0; }
 
@@ -43,6 +47,7 @@ final class HudView extends View implements Hud.Pen {
             saved[i] = game.bests[i];
             prefs.edit().putInt(i == Level.ARENA ? "best" : "bestIsland", saved[i]).apply();
         }
+        if (gfx() != savedGfx) prefs.edit().putInt("gfx", savedGfx = gfx()).apply();
         postInvalidateOnAnimation();
     }
 

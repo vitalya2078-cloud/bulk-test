@@ -8,6 +8,7 @@ public final class LogicTest {
     static Game started() { Game g = new Game(1); g.tap(); return g; }
 
     public static void main(String[] a) {
+        gfxButton();
         joystick(); look(); fireAndLook(); viewAndPause(); projection(); winding(); battle(); taps();
         System.out.println("LogicTest: " + n + " проверок прошли");
     }
@@ -143,5 +144,21 @@ public final class LogicTest {
         for (int i = 0; i < 80; i++) c.step(g, 0.016f);
         c.down(0, 500, 500, g.state); c.step(g, 0.016f);
         ok(g.state == Game.PLAYING && g.level.id == Level.ISLAND && g.hp == Game.MAX_HP && g.score == 0, "новая игра с нуля");
+    }
+
+    /** Кнопка качества: авто → низкое → среднее → высокое → авто; карточки и бой не задевает. */
+    static void gfxButton() {
+        Controls c = new Controls(); c.resize(1600, 720);
+        Game g = new Game(1);
+        int q = Gfx.quality; boolean a = Gfx.auto;
+        Gfx.set(Gfx.MEDIUM, true);
+        int[] want = {Gfx.LOW, Gfx.MEDIUM, Gfx.HIGH, Gfx.MEDIUM};
+        for (int i = 0; i < 4; i++) {
+            c.down(0, c.gfxX, c.gfxY, Game.MENU); c.up(0); c.step(g, 0.016f);
+            if (Gfx.quality != want[i] || Gfx.auto != (i == 3) || g.state != Game.MENU) throw new AssertionError("кнопка качества, шаг " + i);
+        }
+        c.down(0, c.gfxX, c.gfxY, Game.PLAYING); c.up(0);
+        if (!Gfx.auto) throw new AssertionError("в бою кнопки качества нет");
+        Gfx.set(q, a);
     }
 }

@@ -44,6 +44,12 @@ public final class IslandTest {
             for (int e : to) if (!seen[e] && open((e % S - S / 2) * 0.5f, (e / S - S / 2) * 0.5f, 0.45f)) { seen[e] = true; q.add(e); }
         }
         for (float[] h : g.level.houses) ok(seen[cell((h[0] + h[2]) / 2, (h[1] + h[3]) / 2)], "в дом можно войти: " + h[0] + " " + h[1]);
+        for (float[] p : g.level.loot) {
+            boolean near = false;
+            for (int i = 0; i < 16; i++) near |= seen[cell(p[0] + (float) Math.cos(i * 0.39) , p[1] + (float) Math.sin(i * 0.39))];
+            ok(near && open(p[0], p[1], 0.3f), "ящик стоит свободно и доступен: " + p[0] + " " + p[1]);
+        }
+        for (float[] p : g.level.evac) ok(p[1] > 80 || (seen[cell(p[0], p[1])] && open(p[0], p[1], 1.5f)), "эвакуация доступна: " + p[0] + " " + p[1]);
         for (float[] r : g.level.routes) ok(seen[cell(r[0], r[1])], "до маршрута можно дойти");
 
         // Игрок бегает как попало и остаётся на суше или причале, не внутри стен.
@@ -108,7 +114,88 @@ public final class IslandTest {
         }
         System.out.println("  после погони: застряли " + stuck + " из " + total);
         ok(stuck == 0, "солдаты возвращаются к обходу");
+        rules();
+        int wins = 0;
+        for (int seed = 1; seed <= 12; seed++) wins += round(seed) ? 1 : 0;
+        System.out.println("  бот прошёл остров: " + wins + " из 12");
+        ok(wins >= 4, "остров проходим");
         System.out.println("IslandTest: " + n + " проверок прошли");
     }
+    /** Патроны, броня, припасы, эвакуация, победа. */
+    static void rules() {
+        g = new Game(9);
+        g.start(); g.update(0.016f, 0, 0, 0, 0, true);
+        ok(g.ammo == -1 && g.crates.isEmpty(), "на арене патроны бесконечны и ящиков нет");
+        g.startOn(Level.ISLAND);
+        ok(g.ammo == Game.START_AMMO && g.crates.size() == Game.CRATES && !g.evacOpen, "начало раунда");
+        g.enemies.clear(); g.enemies.addForTest(0, 50, 0, Enemies.HEAVY);
+        g.update(0.016f, 0, 0, 0, 0, true);
+        ok(g.ammo == Game.START_AMMO - 1, "выстрел тратит патрон");
+        g.ammo = 0; int shots = g.shots.size();
+        for (int i = 0; i < 20; i++) g.update(0.016f, 0, 0, 0, 0, true);
+        ok(g.ammo == 0 && g.shots.size() <= shots, "без патронов не стреляет");
+        g.armor = 10; g.hp = 100; g.damagePlayer(10);
+        ok(g.armor == 4 && g.hp == 96, "броня забирает часть урона");
+        for (int i = 0; i < Game.NEED; i++) {
+            ok(!g.evacOpen && g.supplies == i, "эвакуации ещё нет");
+            Game.Crate c = g.crates.get(i); g.px = c.x; g.pz = c.z; g.hp = 40; g.armor = 0; int had = g.ammo;
+            g.update(0.016f, 0, 0, 0, 0, false);
+            ok(c.open && (c.type == 0 ? g.ammo == Math.min(Game.MAX_AMMO, had + 30) : c.type == 1 ? g.hp == 90 : g.armor == 50), "ящик отдал содержимое");
+            g.update(0.016f, 0, 0, 0, 0, false);
+            ok(g.supplies == i + 1, "ящик открывается один раз");
+        }
+        ok(g.evacOpen && Math.hypot(g.evacX - g.px, g.evacZ - g.pz) > 40, "эвакуация открылась вдалеке");
+        g.px = g.evacX; g.pz = g.evacZ;
+        g.hp = 100; for (int i = 0; i < 60 * 5; i++) { g.hp = 100; g.update(1 / 60f, 0, 0, 0, 0, false); }
+        ok(g.state != Game.WIN, "надо продержаться");
+        g.hp = 100; for (int i = 0; i < 60 * 5; i++) { g.hp = 100; g.update(1 / 60f, 0, 0, 0, 0, false); }
+        ok(g.state == Game.WIN && g.bests[Level.ISLAND] == g.score, "победа и рекорд");
+        g.stateT = 2; g.tap();
+        ok(g.state == Game.PLAYING && g.supplies == 0 && !g.evacOpen && g.armor == 0, "новый раунд с нуля");
+    }
+
+    /** Бот: идёт к ближайшему ящику, потом к эвакуации, отстреливается от тех, кого видит. */
+    static boolean round(int seed) {
+        g = new Game(seed); g.startOn(Level.ISLAND); g.thirdPerson = false;
+        float[] path = null; int at = 0, i = 0, seen = 0; java.util.Random hand = new java.util.Random(seed); float ax = 0, ay = 0;
+        for (; i < 60 * 600 && g.state != Game.OVER && g.state != Game.WIN; i++) {
+            if (i % 30 == 0) {
+                float tx = g.evacX, tz = g.evacZ;
+                if (!g.evacOpen) {
+                    double bd = 1e9;
+                    for (Game.Crate c : g.crates) { double d = Math.hypot(c.x - g.px, c.z - g.pz); if (!c.open && d < bd) { bd = d; tx = c.x; tz = c.z; } }
+                }
+                if (Math.abs(g.px) < 1.8f && g.pz > 66) { path = new float[]{0, tz > 80 ? tz : 60}; at = 0; } // причал вне сетки
+                else if (tz > 80 && Math.hypot(g.px, g.pz - 64) < 2) { path = new float[]{0, tz}; at = 0; }
+                else { path = g.level.nav.path(g.px, g.pz, tx, tz > 80 ? 64 : tz); at = 0; }
+            }
+            float mx = 0, mz = 0;
+            if (path != null) {
+                while (at < path.length / 2 - 1 && Math.hypot(path[at * 2] - g.px, path[at * 2 + 1] - g.pz) < 0.5) at++;
+                mx = path[at * 2] - g.px; mz = path[at * 2 + 1] - g.pz;
+                double l = Math.hypot(mx, mz);
+                if (l > 0.3) { mx /= l; mz /= l; } else mx = mz = 0;
+            }
+            Enemies.Drone t = null; double bd = 26;
+            for (Enemies.Drone d : g.drones) {
+                double q = Math.hypot(d.x - g.px, d.z - g.pz);
+                float ex = (float) ((d.x - g.px) / q), ez = (float) ((d.z - g.pz) / q);
+                if (q < bd && g.rayWorld(g.px, 1.6f, g.pz, ex, (float) (-0.5 / q), ez, (float) q) > q - 0.5) { bd = q; t = d; }
+            }
+            seen = t == null ? 0 : seen + 1;
+            if (i % 12 == 0) { ax = (float) hand.nextGaussian() * 0.06f; ay = (float) hand.nextGaussian() * 0.04f; } // рука дрожит
+            float dy = 0, dp = 0; boolean fire = false;
+            if (seen > 36) { // заметил не сразу
+                float wy = (float) Math.IEEEremainder(Math.atan2(-(t.x - g.px), -(t.z - g.pz)) - g.yaw + ax, 2 * Math.PI), wp = (float) Math.atan2(1 - 1.6, bd) - g.pitch + ay;
+                dy = Game.clamp(wy, -0.035f, 0.035f); dp = Game.clamp(wp, -0.035f, 0.035f); // рука человека, не мгновенно
+                fire = Math.abs(wy) < 0.12f;
+            }
+            float s = (float) Math.sin(g.yaw), c = (float) Math.cos(g.yaw);
+            g.update(1 / 60f, mx * c - mz * s, -mx * s - mz * c, dy, dp, fire);
+        }
+        System.out.println("    раунд " + seed + ": " + (g.state == Game.WIN ? "победа" : g.state == Game.OVER ? "убит" : "время") + " за " + i / 60 + " с, припасов " + g.supplies + ", сбито " + g.kills + ", патронов " + g.ammo + ", здоровье " + g.hp);
+        return g.state == Game.WIN;
+    }
+
     static int cell(float x, float z) { return Math.round(z * 2 + S / 2) * S + Math.round(x * 2 + S / 2); }
 }

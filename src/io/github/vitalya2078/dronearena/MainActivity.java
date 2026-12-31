@@ -25,6 +25,8 @@ public final class MainActivity extends Activity {
         game.bests[Level.ARENA] = prefs.getInt("best", 0);
         game.bests[Level.ISLAND] = prefs.getInt("bestIsland", 0);
         game.openMenu(Level.ISLAND);
+        int quality = prefs.getInt("gfx", -1);
+        if (quality >= 0) Gfx.set(quality, false);
         controls = new Controls();
 
         gl = new GLSurfaceView(this);

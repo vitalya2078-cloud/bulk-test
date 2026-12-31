@@ -349,6 +349,8 @@ final class Scene {
             shadows.shadow(d.x, d.z, d.radius(), d.radius(), 0.55f);
         }
         for (int i = 0; i < g.pickups.size(); i++) pickup(g, g.pickups.get(i));
+        for (int i = 0; i < g.crates.size(); i++) crate(g, g.crates.get(i));
+        if (g.evacOpen) evac(g);
         for (int i = 0; i < g.shots.size(); i++) shot(g.shots.get(i));
         for (int i = 0; i < g.particles.size(); i++) {
             Game.Particle p = g.particles.get(i);
@@ -479,12 +481,73 @@ final class Scene {
         m.push();
         m.move(p.x, 0.6f + (float) Math.sin(g.time * 3) * 0.1f, p.z);
         m.rotY(g.time * 1.8f);
+        if (p.ammo) {
+            m.color(0.36f, 0.42f, 0.24f); m.box(0, 0, 0, 0.55f, 0.4f, 0.32f);
+            m.light(1f, 0.78f, 0.25f);
+            for (int i = -1; i <= 1; i++) m.box(i * 0.14f, 0.02f, 0, 0.06f, 0.26f, 0.34f);
+            m.pop();
+            billboard(glows, p.x, 0.6f, p.z, 0.8f, 0.6f, 0.4f, 0.1f, 0.35f);
+            return;
+        }
         m.color(0.93f, 0.96f, 0.95f); m.box(0, 0, 0, 0.5f, 0.5f, 0.5f);
         m.light(0.25f, 0.95f, 0.5f);
         m.box(0, 0, 0, 0.52f, 0.34f, 0.12f); m.box(0, 0, 0, 0.34f, 0.12f, 0.52f);
         m.box(0, 0, 0, 0.12f, 0.34f, 0.521f); m.box(0, 0, 0, 0.521f, 0.12f, 0.34f);
         m.pop();
         billboard(glows, p.x, 0.6f, p.z, 0.9f, 0.1f, 0.6f, 0.3f, 0.35f);
+    }
+
+    /** Цвет крышки: патроны, аптечка, броня. */
+    private static final float[][] LID = {{0.95f, 0.70f, 0.22f}, {0.30f, 0.85f, 0.45f}, {0.30f, 0.62f, 0.98f}};
+
+    private void crate(Game g, Game.Crate c) {
+        float dx = c.x - g.px, dz = c.z - g.pz;
+        if (dx * dx + dz * dz > 75 * 75) return;
+        float[] q = LID[c.type];
+        Mesh m = actors;
+        shadows.shadow(c.x, c.z, 0.75f, 0.6f, 0.6f);
+        m.push();
+        m.move(c.x, 0.03f, c.z);
+        m.color(0.30f, 0.34f, 0.30f); m.box(0, 0.24f, 0, 1.0f, 0.44f, 0.62f);
+        m.color(0.19f, 0.21f, 0.20f);
+        m.box(-0.38f, 0.24f, 0, 0.09f, 0.48f, 0.66f); m.box(0.38f, 0.24f, 0, 0.09f, 0.48f, 0.66f);
+        if (c.open) { m.color(0.10f, 0.10f, 0.11f); m.box(0, 0.465f, 0, 0.88f, 0.01f, 0.5f); }
+        m.push(); // крышка откидывается назад
+        m.move(0, 0.48f, 0.31f);
+        m.rotX(c.open ? Math.min(1, c.openT * 4) * 1.9f : 0);
+        float dim = c.open ? 0.55f : 1;
+        m.color(q[0] * dim, q[1] * dim, q[2] * dim); m.box(0, 0.07f, -0.31f, 1.04f, 0.14f, 0.66f);
+        m.color(0.95f, 0.95f, 0.92f);
+        if (c.type == Game.Crate.MEDKIT) { m.box(0, 0.145f, -0.31f, 0.34f, 0.02f, 0.1f); m.box(0, 0.146f, -0.31f, 0.1f, 0.02f, 0.34f); }
+        else if (c.type == Game.Crate.ARMOR) m.taper(0, 0.15f, -0.31f, 0.34f, 0.03f, 0.34f, 0.6f);
+        else for (int i = -1; i <= 1; i++) m.box(i * 0.15f, 0.145f, -0.31f, 0.07f, 0.02f, 0.34f);
+        m.pop();
+        m.pop();
+        if (!c.open) billboard(glows, c.x, 0.9f, c.z, 1.1f + 0.12f * (float) Math.sin(g.time * 3), q[0], q[1], q[2], 0.28f);
+    }
+
+    /** Круг на земле и столб зелёного дыма, видный через весь остров. */
+    private void evac(Game g) {
+        Mesh m = actors;
+        float x = g.evacX, z = g.evacZ;
+        m.push();
+        m.move(x, 0.06f, z);
+        m.rotY(g.time * 0.4f);
+        for (int i = 0; i < 16; i++) {
+            m.push();
+            m.rotY(i * 0.3927f);
+            if (i < 16 * g.evacT / Game.EVAC_TIME) m.light(1, 1, 1); else m.light(0.25f, 0.95f, 0.45f);
+            m.box(0, 0.03f, -Game.EVAC_R, 0.62f, 0.06f, 0.16f);
+            m.pop();
+        }
+        m.pop();
+        // Вблизи дым прозрачнее: стоя в круге, надо видеть, кто идёт.
+        float dim = Game.clamp(((float) Math.hypot(x - g.px, z - g.pz) - 1) / 9, 0.22f, 1);
+        for (int i = 0; i < 26; i++) {
+            float k = ((i + g.time * 0.9f) % 26) / 26, a = i * 2.4f;
+            billboard(glows, x + (float) Math.cos(a) * k * 1.4f + k * k * 3, 0.2f + k * 21, z + (float) Math.sin(a) * k * 1.4f,
+                    0.7f + k * 2.2f, 0.10f, 0.62f, 0.14f, dim * (0.30f * (1 - k) + 0.03f));
+        }
     }
 
     private void shot(Game.Shot s) {

@@ -22,7 +22,7 @@ final class Hud {
         float w = c.w, h = c.h, u = h / 100f;
         if (g.state == Game.MENU) { menu(p, g, c, w, h, u); return; }
         if (g.damageFlash > 0) p.vignette(w, h, alpha(RED, g.damageFlash * 0.65f));
-        if (g.state == Game.OVER) { over(p, g, c, w, h, u); return; }
+        if (g.state == Game.OVER || g.state == Game.WIN) { over(p, g, c, w, h, u); return; }
 
         if (g.hp <= 30) p.vignette(w, h, alpha(RED, 0.22f + 0.1f * (float) Math.sin(g.time * 6)));
         boolean island = g.level.id == Level.ISLAND;
@@ -33,14 +33,18 @@ final class Hud {
             p.text("ПАУЗА", w / 2, h * 0.48f, u * 13, WHITE, 0, true);
             p.text("Коснись экрана, чтобы продолжить", w / 2, h * 0.60f, u * 5, DIM, 0, false);
             menuButton(p, c, u);
+            quality(p, c, u);
             return;
         }
         crosshair(p, g, w / 2, h / 2, u);
+        if (island) goal(p, g, c, w, h, u);
         buttons(p, g, c, u);
+        shaded(p, Math.round(Gfx.fps) + " к/с", c.pauseX, c.pauseY + u * 9.5f, u * 3, WHITE, 0, u * 0.6f);
+        if (g.noteT > 0) return; // сообщение важнее заголовка патруля
         if (g.state == Game.BETWEEN) {
             banner(p, island ? "ГОРОДОК ЗАЧИЩЕН" : "ВОЛНА " + g.wave + " ОТБИТА", "+" + 50 * g.wave + (island ? " очков, скоро новый патруль" : " очков"), w, h, u, 1);
         } else if (g.stateT < 3) {
-            banner(p, island ? "ПАТРУЛЬ " + g.wave : "ВОЛНА " + g.wave, island ? "Солдаты стреляют, только когда заметят" : "Сбей всех дронов", w, h, u, Math.min(1, (3 - g.stateT) * 2));
+            banner(p, island ? "ПАТРУЛЬ " + g.wave : "ВОЛНА " + g.wave, island ? g.wave == 1 ? "Собери " + Game.NEED + " ящиков и беги к эвакуации" : "Прибыло подкрепление" : "Сбей всех дронов", w, h, u, Math.min(1, (3 - g.stateT) * 2));
         }
     }
 
@@ -51,8 +55,12 @@ final class Hud {
         float f = bw * g.hp / Game.MAX_HP;
         if (g.hp > 0) p.rect(x, y, x + Math.max(f, u * 5), y + u * 5, u * 2.5f, col);
         shaded(p, g.hp + "", x + bw + u * 2.5f, y + u * 4.4f, u * 5.4f, WHITE, -1, u);
+        if (g.armor > 0) {
+            p.rect(x, y + u * 5.5f, x + bw, y + u * 6.7f, u * 0.6f, GLASS);
+            p.rect(x, y + u * 5.5f, x + bw * g.armor / Game.MAX_ARMOR, y + u * 6.7f, u * 0.6f, 0xFF5AA2FF);
+        }
         p.rect(x, y + u * 7, x + bw, y + u * 13.4f, u * 2, GLASS);
-        p.text(g.level.id == Level.ISLAND ? "Патруль " + g.wave + "   Солдат: " + g.remaining() : "Волна " + g.wave + "   Дронов: " + g.remaining(), x + u * 2, y + u * 11.7f, u * 4.4f, WHITE, -1, false);
+        p.text(g.level.id == Level.ISLAND ? "Ящики " + g.supplies + "/" + Game.NEED + "  Солдат: " + g.remaining() : "Волна " + g.wave + "   Дронов: " + g.remaining(), x + u * 2, y + u * 11.7f, u * (g.level.id == Level.ISLAND ? 4f : 4.4f), WHITE, -1, false);
         shaded(p, g.score + "", w / 2, u * 10.5f, u * 8.5f, WHITE, 0, u);
     }
 
@@ -60,6 +68,39 @@ final class Hud {
     private static void shaded(Pen p, String s, float x, float y, float size, int argb, int align, float u) {
         p.text(s, x + u * 0.35f, y + u * 0.35f, size, 0x99101628, align, true);
         p.text(s, x, y, size, argb, align, true);
+    }
+
+    /** Патроны, сообщение, стрелка к эвакуации и обратный отсчёт. */
+    private static void goal(Pen p, Game g, Controls c, float w, float h, float u) {
+        int col = g.ammo > 30 ? WHITE : g.ammo > 0 ? ORANGE : RED;
+        float ax = c.fireX - c.fireR - u * 13, ay = c.fireY + c.fireR;
+        p.rect(ax - u * 8.5f, ay - u * 8, ax + u * 8.5f, ay, u * 2.5f, 0x80101628);
+        p.text(g.ammo + "", ax, ay - u * 3.2f, u * 5.4f, col, 0, true);
+        p.text("патроны", ax, ay - u * 0.9f, u * 2.6f, WHITE, 0, false);
+        if (g.noteT > 0) {
+            float a = Math.min(1, g.noteT * 2);
+            p.rect(w / 2 - u * 46, h * 0.255f, w / 2 + u * 46, h * 0.345f, u * 3, alpha(0x99101628, a));
+            p.text(g.note, w / 2, h * 0.318f, u * 5, alpha(WHITE, a), 0, true);
+        }
+        if (!g.evacOpen) return;
+        float dx = g.evacX - g.px, dz = g.evacZ - g.pz, d = (float) Math.sqrt(dx * dx + dz * dz);
+        float y = u * 18;
+        p.rect(w / 2 - u * 25, y - u * 4.2f, w / 2 + u * 25, y + u * 4.2f, u * 4, 0xB3125A33);
+        if (d < Game.EVAC_R) {
+            p.text("Держись! " + (int) Math.ceil(Math.max(0, Game.EVAC_TIME - g.evacT)), w / 2, y + u * 1.9f, u * 5.4f, WHITE, 0, true);
+            return;
+        }
+        p.text("Эвакуация: " + Math.round(d) + " м", w / 2 + u * 4, y + u * 1.7f, u * 4.6f, WHITE, 0, true);
+        // Стрелка: вверх — прямо по взгляду, вправо — направо.
+        float s = (float) Math.sin(g.yaw), k = (float) Math.cos(g.yaw);
+        arrow(p, w / 2 - u * 20.5f, y, u * 2.7f, (dx * k - dz * s) / d, (-dx * s - dz * k) / d, WHITE);
+    }
+
+    private static void arrow(Pen p, float x, float y, float r, float right, float fwd, int argb) {
+        PTS[0] = x + right * r; PTS[1] = y - fwd * r;
+        PTS[2] = x + (-right * 0.75f + fwd * 0.75f) * r; PTS[3] = y + (fwd * 0.75f + right * 0.75f) * r;
+        PTS[4] = x + (-right * 0.75f - fwd * 0.75f) * r; PTS[5] = y + (fwd * 0.75f - right * 0.75f) * r;
+        p.poly(PTS, 6, argb);
     }
 
     private static final float[] SHORE = new float[96], PTS = new float[96];
@@ -84,6 +125,16 @@ final class Hud {
             p.rect(cx + q[0] * k, cy + q[1] * k, cx + q[2] * k, cy + q[3] * k, 0, 0xE6503A36);
         }
         p.circle(cx + 45 * k, cy + 36 * k, r * 0.045f, WHITE); // маяк
+        for (int i = 0; i < g.crates.size(); i++) { // ящики видны только поблизости
+            Game.Crate q = i < g.crates.size() ? g.crates.get(i) : null;
+            if (q == null || q.open || Math.hypot(q.x - g.px, q.z - g.pz) > 38) continue;
+            p.circle(cx + q.x * k, cy + q.z * k, r * 0.055f, 0xFFFFD34D);
+        }
+        if (g.evacOpen) {
+            float e = r * (0.08f + 0.04f * (float) Math.sin(g.time * 5));
+            p.circle(cx + g.evacX * k, cy + g.evacZ * k, e, 0xFF3DF07A);
+            p.ring(cx + g.evacX * k, cy + g.evacZ * k, e, r * 0.03f, WHITE);
+        }
         p.ring(cx, cy, r, r * 0.05f, 0x99FFFFFF);
         for (int i = g.drones.size() - 1; i >= 0; i--) {
             Enemies.Drone d = i < g.drones.size() ? g.drones.get(i) : null;
@@ -153,10 +204,17 @@ final class Hud {
         shaded(p, "ДРОН-АРЕНА", w / 2, h * 0.25f, u * 16, WHITE, 0, u);
         p.rect(w / 2 - u * 14, h * 0.29f, w / 2 + u * 14, h * 0.30f, 0, ORANGE);
         shaded(p, "Выбери, где сражаться", w / 2, h * 0.39f, u * 5.2f, WHITE, 0, u);
-        card(p, c, c.islandX, "ОСТРОВ", "Заброшенный городок,", "солдаты в патруле", g.bests[Level.ISLAND], 0xE61E6B7D, u);
+        card(p, c, c.islandX, "ОСТРОВ", "Заброшенный городок,", "припасы и эвакуация", g.bests[Level.ISLAND], 0xE61E6B7D, u);
         card(p, c, c.arenaX, "АРЕНА", "Волны дронов", "до последнего", g.bests[Level.ARENA], 0xE66B3A78, u);
+        quality(p, c, u);
         p.rect(w / 2 - u * 42, h * 0.89f, w / 2 + u * 42, h * 0.965f, u * 2, 0x99101628);
         p.text("Слева джойстик, справа свайп — камера", w / 2, h * 0.94f, u * 4, WHITE, 0, false);
+    }
+
+    private static void quality(Pen p, Controls c, float u) {
+        p.rect(c.gfxX - c.gfxW / 2, c.gfxY - c.gfxH / 2, c.gfxX + c.gfxW / 2, c.gfxY + c.gfxH / 2, u * 2.5f, 0xB3202A4A);
+        String s = "Картинка: " + (Gfx.auto ? "авто, " + Gfx.name().toLowerCase() : Gfx.name().toLowerCase());
+        p.text(s, c.gfxX, c.gfxY + u * 1.6f, u * 4.2f, WHITE, 0, true);
     }
 
     private static void card(Pen p, Controls c, float x, String name, String l1, String l2, int best, int argb, float u) {
@@ -172,9 +230,9 @@ final class Hud {
     private static void over(Pen p, Game g, Controls c, float w, float h, float u) {
         boolean island = g.level.id == Level.ISLAND;
         p.rect(0, 0, w, h, 0, 0x8C080A16);
-        p.text(island ? "ТЕБЯ НАШЛИ" : "АРЕНА ПАЛА", w / 2, h * 0.24f, u * 13, WHITE, 0, true);
+        p.text(g.state == Game.WIN ? "ЭВАКУАЦИЯ!" : island ? "ТЕБЯ НАШЛИ" : "АРЕНА ПАЛА", w / 2, h * 0.24f, u * 13, WHITE, 0, true);
         p.text("Очки: " + g.score, w / 2, h * 0.38f, u * 8, ORANGE, 0, true);
-        p.text(island ? "Патруль " + g.wave + ", побеждено солдат: " + g.kills : "Волна " + g.wave + ", сбито дронов: " + g.kills,
+        p.text(island ? "Припасов собрано: " + g.supplies + ", побеждено солдат: " + g.kills : "Волна " + g.wave + ", сбито дронов: " + g.kills,
                 w / 2, h * 0.47f, u * 5, DIM, 0, false);
         p.text(g.newBest ? "Новый рекорд!" : "Рекорд: " + g.best, w / 2, h * 0.55f, u * 5, CYAN, 0, true);
         if (g.stateT > 1) {
