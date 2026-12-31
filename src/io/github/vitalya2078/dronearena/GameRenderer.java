@@ -21,6 +21,11 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final Ambience ambience = new Ambience();
     private int softProg, skyHdriProg;
     private final HdriSky hdri = new HdriSky();
+    private static final String[] TEX = {"tex_grass", "tex_sand", "tex_asphalt", "tex_brick", "tex_planks", "tex_plaster", "tex_roof",
+            "tex_leafy", "tex_dirt", "tex_concrete", "tex_slates"};
+    private final int[] tex = new int[TEX.length];
+    private int texNormals;
+    private boolean texTried, normalsTried, fullTex; // fullTex: 16+ текстурных блоков — все 11 картинок и рельеф
     private int width = 1, height = 1;
     private final float[] shifted = new float[16];
 
@@ -36,13 +41,17 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         // Контекст мог быть потерян: создаём всё заново.
         worldProg = program(Shaders.WORLD_V, Shaders.WORLD_F, "aPos", "aNor", "aCol", "aMat");
-        worldFxProg = program(Shaders.WORLD_FX_V, Shaders.WORLD_FX_F, "aPos", "aNor", "aCol", "aMat");
+        int[] units = new int[1];
+        GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_IMAGE_UNITS, units, 0);
+        fullTex = units[0] >= 16;
+        worldFxProg = program(Shaders.WORLD_FX_V, Shaders.worldFx(fullTex), "aPos", "aNor", "aCol", "aMat");
         spriteProg = program(Shaders.SPRITE_V, Shaders.SPRITE_F, "aPos", "aUv", "aCol");
         skyProg = program(Shaders.SKY_V, Shaders.SKY_F, "aPos", "aDir");
         skyFxProg = program(Shaders.SKY_V, Shaders.SKY_FX_F, "aPos", "aDir");
         softProg = program(Shaders.SPRITE_V, Shaders.SOFT_F, "aPos", "aUv", "aCol");
         skyHdriProg = program(Shaders.SKY_V, Shaders.SKY_HDRI_F, "aPos", "aDir");
         hdri.init();
+        texTried = normalsTried = false; texNormals = 0; java.util.Arrays.fill(tex, 0); // текстуры грузим, когда впервые нужны (не на низком)
         int[] b = new int[3];
         GLES20.glGenBuffers(3, b, 0);
         worldVbo = b[0]; streamVbo = b[1]; shadowVbo = b[2];
@@ -59,6 +68,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         shown = game.level;
         Level.Look k = shown.look;
         enemies.setFog(k.fog[0], k.fog[1], k.fog[2], k.fogDensity);
+        enemies.setLight(k.sun, k.ambHigh);
         scene.buildWorld(game);
         upload(worldVbo, scene.world.v, scene.world.size, GLES20.GL_STATIC_DRAW);
         upload(shadowVbo, scene.groundShadows.v, scene.groundShadows.size, GLES20.GL_STATIC_DRAW);
@@ -115,6 +125,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         useWorld();
         draw(scene.actors);
         enemies.draw(scene.vp, scene.cam, game);
+        if (scene.heroModel) enemies.drawHero(scene.vp, scene.cam, game);
 
         GLES20.glDepthMask(false);
         GLES20.glEnable(GLES20.GL_BLEND);
@@ -209,6 +220,29 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
     }
 
+    /** Картинки поверхностей на блоки 0 и 2..7 (блок 1 занят отражением). Только среднее и высокое качество. */
+    private void surfaces(int p) {
+        int n = fullTex ? TEX.length : 7; // на 8 блоках — семь основных, остальные заменяет шейдер
+        if (!texTried) { texTried = true; for (int i = 0; i < n; i++) tex[i] = Textures.load(TEX[i]); }
+        if (fullTex && Gfx.quality >= Gfx.HIGH && !normalsTried) { normalsTried = true; texNormals = Textures.load("tex_normals"); }
+        boolean on = shown.id == Level.ISLAND; // арена остаётся как была
+        for (int i = 0; i < n; i++) on &= tex[i] != 0;
+        number(p, "uTexOn", on ? 1 : 0);
+        if (!on) return;
+        if (fullTex) { // блоки 2..12 — картинки, 13 — атлас рельефа (без него рельеф шумом)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uNor"), 13);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + 13);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texNormals != 0 ? texNormals : tex[0]);
+        }
+        for (int i = 0; i < n; i++) {
+            int unit = fullTex ? i + 2 : i == 0 ? 0 : i + 1;
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uT" + (i + 1)), unit);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[i]);
+        }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+    }
+
     private final float[] mixed = new float[3];
     private float[] mix(float[] a, float[] b, float t) {
         for (int i = 0; i < 3; i++) mixed[i] = a[i] + (b[i] - a[i]) * t;
@@ -229,11 +263,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         color(p, "uSun", k.sun);
         color(p, "uFog", photo ? mix(k.fog, HdriSky.fog, 0.7f) : k.fog); number(p, "uFogDen", k.fogDensity); number(p, "uTime", game.time);
         if (p != worldFxProg) return;
-        number(p, "uBump", Gfx.quality >= Gfx.HIGH ? 1 : 0);
+        number(p, "uBump", Gfx.quality >= Gfx.HIGH ? (texNormals != 0 ? 2 : 1) : 0); // 2 — есть атлас рельефа с фото
         number(p, "uClip", clipY);
         number(p, "uReflOn", reflect ? 1 : 0);
         GLES20.glUniform2f(GLES20.glGetUniformLocation(p, "uInvRes"), 1f / width, 1f / height);
         GLES20.glUniform1i(GLES20.glGetUniformLocation(p, "uRefl"), 1);
+        surfaces(p);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, reflect ? refl.texture() : 0);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);

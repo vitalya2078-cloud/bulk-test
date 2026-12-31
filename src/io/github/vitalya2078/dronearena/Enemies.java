@@ -36,6 +36,8 @@ public final class Enemies {
         // где видел его последний раз, маршрут (x0,z0,x1,z1,...), шаг анимации ходьбы.
         public float yaw, aware, lastX, lastZ, modeT, walk, reactT;
         public int mode, routeIdx, burst;
+        /** Для модели: скорость шага сейчас (м/с) и сколько ещё держать позу выстрела (с). */
+        public float speedNow, shotT;
         public float[] route;
         // Обход домов: путь, текущая точка, цель пути, время до пересчёта.
         float[] path;
@@ -48,6 +50,9 @@ public final class Enemies {
     }
 
     public final ArrayList<Drone> drones = new ArrayList<>();
+    /** Павшие солдаты для картинки: x, z, yaw, сколько секунд назад. Через FALLEN_LIFE исчезают. */
+    public final ArrayList<float[]> fallen = new ArrayList<>();
+    static final float FALLEN_LIFE = 6f;
 
     private final Game g;
     private final Random rnd;
@@ -96,6 +101,7 @@ public final class Enemies {
 
     void clear() {
         drones.clear();
+        fallen.clear();
         toSpawnScout = toSpawnHeavy = toSpawnDiver = 0;
     }
 
@@ -183,10 +189,12 @@ public final class Enemies {
 
     /** @param active false на заставке и после поражения: враги летают, но не стреляют. */
     void update(float dt, boolean active) {
+        for (int i = fallen.size() - 1; i >= 0; i--) if ((fallen.get(i)[3] += dt) > FALLEN_LIFE) fallen.remove(i);
         for (int i = drones.size() - 1; i >= 0; i--) {
             Drone d = drones.get(i);
             d.spin += dt * (d.type == HEAVY ? 1.2f : 2.5f);
             if (d.flash > 0) d.flash -= dt;
+            if (d.shotT > 0) d.shotT -= dt;
             if (d.type == SOLDIER) {
                 updateSoldier(d, i, dt, active);
                 keepOutOfBoxes(d);
@@ -313,6 +321,7 @@ public final class Enemies {
         clampToArena(d);
         d.y = d.baseY;
         d.walk += speed * dt * 3.2f;
+        d.speedNow = speed;
     }
 
     /** Видит ли солдат игрока прямо сейчас: дальность, конус, препятствия. */
@@ -364,6 +373,7 @@ public final class Enemies {
         if (d.fireT > 0) return;
         if (d.burst <= 0) d.burst = 3;
         d.burst--;
+        d.shotT = 0.5f;
         d.fireT = d.burst > 0 ? 0.12f : 1.4f + rnd.nextFloat() * 0.8f;
         float fx = (float) -Math.sin(d.yaw), fz = (float) -Math.cos(d.yaw);
         float sx = d.x + fx * 0.6f, sy = 1.35f, sz = d.z + fz * 0.6f;
@@ -531,6 +541,7 @@ public final class Enemies {
         g.burst(d.x, d.y, d.z, 5, 1f, 0.95f, 0.6f, 4f);
         if (d.hp > 0) return;
         drones.remove(d);
+        if (d.type == SOLDIER) fallen.add(new float[]{d.x, d.z, d.yaw, 0f});
         g.kills++;
         g.score += d.scoreValue();
         if (d.type == HEAVY) g.burst(d.x, d.y, d.z, 40, 1f, 0.55f, 0.1f, 9f);
