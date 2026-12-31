@@ -12,7 +12,7 @@ import java.util.Random;
  */
 public final class Game {
 
-    public static final int MENU = 0, PLAYING = 1, BETWEEN = 2, OVER = 3;
+    public static final int MENU = 0, PLAYING = 1, BETWEEN = 2, OVER = 3, WIN = 4;
 
     public static final float ARENA = 22f;
     public static final float WALL_H = 3.2f;
@@ -66,7 +66,21 @@ public final class Game {
 
     public static final class Pickup {
         public float x, z, t;
+        /** true — патроны, иначе аптечка. */
+        public boolean ammo;
     }
+
+    /** Ящик с припасами на острове. */
+    public static final class Crate {
+        public static final int AMMO = 0, MEDKIT = 1, ARMOR = 2;
+        public float x, z, openT;
+        public int type;
+        public boolean open;
+    }
+
+    /** Остров: запас патронов, сколько ящиков стоит и сколько нужно собрать, радиус и время эвакуации. */
+    public static final int START_AMMO = 60, MAX_AMMO = 150, MAX_ARMOR = 100, CRATES = 16, NEED = 10, GUARDS = 6;
+    public static final float EVAC_R = 2.6f, EVAC_TIME = 8f;
 
     /** Текущая карта и её препятствия; меняются вместе в setLevel(). */
     public volatile Level level;
@@ -77,6 +91,15 @@ public final class Game {
     public final ArrayList<Shot> shots = new ArrayList<>();
     public final ArrayList<Particle> particles = new ArrayList<>();
     public final ArrayList<Pickup> pickups = new ArrayList<>();
+    public final ArrayList<Crate> crates = new ArrayList<>();
+    /** Патроны (-1 — бесконечно, как на арене), броня, собрано припасов. */
+    public int ammo = -1, armor, supplies;
+    /** Эвакуация вызвана: где ждать и сколько уже простоял в круге. */
+    public boolean evacOpen;
+    public float evacX, evacZ, evacT;
+    /** Короткое сообщение на экране и сколько секунд ему осталось. */
+    public volatile String note = "";
+    public float noteT;
 
     public float px, pz, yaw, pitch, walkPhase, moveAmount, recoil;
     public int hp = MAX_HP, score, wave, best, kills;
@@ -128,7 +151,12 @@ public final class Game {
         best = bests[l.id];
     }
 
-    private void clearAll() { enemies.clear(); shots.clear(); particles.clear(); pickups.clear(); }
+    private void clearAll() { enemies.clear(); shots.clear(); particles.clear(); pickups.clear();
+        crates.clear();
+        ammo = -1; armor = 0; supplies = 0;
+        evacOpen = false; evacT = 0; noteT = 0;
+        fireCooldown = 0;
+    }
 
     private void resetPlayer() {
         px = level.startX; pz = level.startZ; yaw = 0; pitch = 0;
@@ -140,7 +168,84 @@ public final class Game {
         clearAll();
         resetPlayer();
         score = 0; kills = 0; wave = 0; newBest = false;
+        if (level.id == Level.ISLAND) placeCrates();
         nextWave();
+    }
+
+    /** Каждый раз ящики стоят в новых местах и с новым содержимым. */
+    private void placeCrates() {
+        ammo = START_AMMO;
+        ArrayList<float[]> spots = new ArrayList<>(level.loot);
+        for (int i = 0; i < CRATES && !spots.isEmpty(); i++) {
+            float[] p = spots.remove(rnd.nextInt(spots.size()));
+            Crate c = new Crate();
+            c.x = p[0]; c.z = p[1];
+            c.type = i % 4 == 1 ? Crate.MEDKIT : i % 4 == 3 ? Crate.ARMOR : Crate.AMMO;
+            crates.add(c);
+        }
+    }
+
+    private void say(String s) { note = s; noteT = 2.2f; }
+
+    private void updateIsland(float dt) {
+        for (int i = 0; i < crates.size(); i++) {
+            Crate c = crates.get(i);
+            if (c.open) { c.openT += dt; continue; }
+            float dx = c.x - px, dz = c.z - pz;
+            if (dx * dx + dz * dz > 1.5f * 1.5f) continue;
+            c.open = true;
+            supplies++;
+            score += 15;
+            if (c.type == Crate.AMMO) { ammo = Math.min(MAX_AMMO, ammo + 30); say("+30 патронов"); }
+            else if (c.type == Crate.MEDKIT) { hp = Math.min(MAX_HP, hp + 50); say("Аптечка: +50 здоровья"); }
+            else { armor = Math.min(MAX_ARMOR, armor + 50); say("Броня +50"); }
+            burst(c.x, 0.8f, c.z, 14, 1f, 0.85f, 0.4f, 3f);
+            if (supplies == NEED) callEvac();
+        }
+        if (!evacOpen) return;
+        float dx = evacX - px, dz = evacZ - pz;
+        if (dx * dx + dz * dz < EVAC_R * EVAC_R) evacT += dt;
+        else evacT = Math.max(0, evacT - dt * 2);
+        if (evacT >= EVAC_TIME) {
+            state = WIN;
+            stateT = 0;
+            score += 200 + hp + armor;
+            record();
+        }
+    }
+
+    /** Точка эвакуации — случайная из тех, до которых ещё надо добежать. */
+    private void callEvac() {
+        ArrayList<float[]> far = new ArrayList<>();
+        for (float[] p : level.evac) if (Math.hypot(p[0] - px, p[1] - pz) > 45) far.add(p);
+        float[] p = far.get(rnd.nextInt(far.size()));
+        evacX = p[0]; evacZ = p[1];
+        evacOpen = true;
+        guards();
+        say("Припасы собраны! Беги к столбу света");
+    }
+
+    /** На дым подходит подкрепление: ходит по ближайшему к точке маршруту. */
+    private void guards() {
+        float[] near = null;
+        int at = 0;
+        double bd = 1e9;
+        for (float[] r : level.routes) for (int i = 0; i < r.length; i += 2) {
+            double d = Math.hypot(r[i] - evacX, r[i + 1] - evacZ);
+            if (d < bd) { bd = d; near = r; at = i / 2; }
+        }
+        int pts = near.length / 2;
+        for (int i = 0; i < GUARDS; i++) {
+            Enemies.Drone d = enemies.addSoldier(near, 0);
+            int k = (at + i % 2) % pts;           // двумя тройками у соседних точек маршрута
+            d.x = near[k * 2] + (i / 2 - 1) * 1.1f;
+            d.z = near[k * 2 + 1];
+            d.routeIdx = (k + 1) % pts;
+        }
+    }
+
+    private void record() {
+        if (score > best) { best = bests[level.id] = score; newBest = true; }
     }
 
     private void nextWave() {
@@ -253,7 +358,8 @@ public final class Game {
         if (recoil > 0) recoil = Math.max(0, recoil - dt * 6f);
         updateParticles(dt);
 
-        if (state == MENU || state == OVER) {
+        if (noteT > 0) noteT -= dt;
+        if (state == MENU || state == OVER || state == WIN) {
             yaw += dt * 0.15f; // медленный облёт арены на заставке
             enemies.update(dt, false);
             updateShots(dt);
@@ -269,12 +375,21 @@ public final class Game {
         updateAim();
 
         fireCooldown -= dt;
-        if (fire && fireCooldown <= 0) { firePlayer(); fireCooldown = FIRE_DELAY; }
+        if (fire && fireCooldown <= 0) {
+            if (ammo == 0) { if (noteT <= 0) say("Патроны кончились, ищи ящики"); }
+            else {
+                firePlayer();
+                if (ammo > 0) ammo--;
+                fireCooldown = FIRE_DELAY;
+            }
+        }
 
         if (state == PLAYING) enemies.spawn(dt);
         enemies.update(dt, true);
         updateShots(dt);
         updatePickups(dt);
+        if (level.id == Level.ISLAND && state != OVER) updateIsland(dt);
+        if (state == WIN) return;
 
         if (state == PLAYING && enemies.waveDone()) {
             state = BETWEEN;
@@ -430,11 +545,17 @@ public final class Game {
     void dropPickup(float x, float z) {
         Pickup p = new Pickup();
         p.x = x; p.z = z; p.t = 15f;
+        p.ammo = ammo >= 0 && rnd.nextBoolean();
         pickups.add(p);
     }
 
     void damagePlayer(int dmg) {
         if (state != PLAYING && state != BETWEEN) return;
+        if (armor > 0) { // броня забирает 60% урона, пока не кончится
+            int a = Math.min(armor, Math.round(dmg * 0.6f));
+            armor -= a;
+            dmg -= a;
+        }
         hp -= dmg;
         damageFlash = 1f;
         if (hp <= 0) {
@@ -442,7 +563,7 @@ public final class Game {
             state = OVER;
             stateT = 0;
             burst(px, 1f, pz, 40, 1f, 0.6f, 0.2f, 8f);
-            if (score > best) { best = bests[level.id] = score; newBest = true; }
+            record();
         }
     }
 
@@ -451,8 +572,9 @@ public final class Game {
             Pickup p = pickups.get(i);
             p.t -= dt;
             float dx = p.x - px, dz = p.z - pz;
-            if (dx * dx + dz * dz < 1.3f * 1.3f && hp < MAX_HP) {
-                hp = Math.min(MAX_HP, hp + 25);
+            if (dx * dx + dz * dz < 1.3f * 1.3f && (p.ammo ? ammo < MAX_AMMO : hp < MAX_HP)) {
+                if (p.ammo) { ammo = Math.min(MAX_AMMO, ammo + 12); say("+12 патронов"); }
+                else hp = Math.min(MAX_HP, hp + 25);
                 burst(p.x, 0.8f, p.z, 16, 0.3f, 1f, 0.5f, 4f);
                 removeAt(pickups, i);
             } else if (p.t <= 0) {
@@ -490,7 +612,7 @@ public final class Game {
 
     /** Касание экрана на заставке или после поражения. */
     public void tap() {
-        if (state == MENU || (state == OVER && stateT > 1f)) start();
+        if (state == MENU || ((state == OVER || state == WIN) && stateT > 1f)) start();
     }
 
     public void toggleView() { thirdPerson = !thirdPerson; }

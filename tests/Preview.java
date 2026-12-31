@@ -51,7 +51,7 @@ public final class Preview implements Hud.Pen {
     /** Кадры острова: x, z, взгляд, вверх-вниз, вид, где солдат. */
     static void island(Game g, int k) {
         float[][] v = {{0, 82, 0, 0.05f, 3}, {-6, 1.5f, -1.45f, 0, 3}, {20, 1, 1.75f, 0.03f, 1}, {-34, -13, 2.75f, -0.04f, 1},
-            {40, 58, 0.45f, 0.1f, 3}, {1, 20, 0.35f, 0.02f, 3}, {-8, 25, 2.2f, 0.05f, 3}};
+            {40, 58, 0.45f, 0.1f, 3}, {1, 20, 0.35f, 0.02f, 3}, {-8, 25, 2.2f, 0.05f, 3}, {-33.2f, -11.5f, 0.6f, -0.35f, 1}, {-40, 1.5f, 1.5f, 0.12f, 3}, {-58, 0, -1.7f, 0, 3}};
         g.startOn(Level.ISLAND);
         for (int i = 0; i < 300; i++) g.update(1 / 60f, 0, 0, 0, 0, false);
         g.px = v[k][0]; g.pz = v[k][1]; g.yaw = v[k][2]; g.pitch = v[k][3]; g.thirdPerson = v[k][4] == 3; g.hp = 100 - k * 9; g.score = k * 40;
@@ -63,12 +63,18 @@ public final class Preview implements Hud.Pen {
                 d.yaw = g.yaw + 3.1f; d.mode = i == 0 ? Enemies.ALERT : Enemies.SUSPICIOUS; d.lastX = g.px; d.lastZ = g.pz;
             }
         }
+        if (k == 7) {
+            for (int i = 0; i < 3; i++) { Game.Crate c = g.crates.get(i); c.type = i; c.x = -35.4f + i * 1.3f; c.z = -14.2f; c.open = i == 1; c.openT = 1; }
+            g.armor = 60; g.ammo = 24; g.supplies = 3; g.note = "Аптечка: +50 здоровья"; g.noteT = 1.5f;
+        }
+        if (k >= 8) { g.supplies = 10; g.evacOpen = true; g.evacX = -58; g.evacZ = 0; g.armor = 35; g.ammo = 130; g.hp = 74; g.stateT = 9; }
+        if (k == 9) { g.evacT = 7.9f; for (int i = 0; i < 90; i++) g.update(0.016f, 0, 0, 0, 0, false); }
         if (k == 6) { g.damagePlayer(999); for (int i = 0; i < 70; i++) g.update(0.016f, 0, 0, 0, 0, false); }
     }
 
     public static void main(String[] a) throws Exception {
         File out = new File(a[0]); out.mkdirs();
-        String[] names = {"menu", "third", "first", "wall", "pause", "over", "i-pier", "i-street", "i-first", "i-house", "i-shore", "i-square", "i-over"};
+        String[] names = {"menu", "third", "first", "wall", "pause", "over", "i-pier", "i-street", "i-first", "i-house", "i-shore", "i-square", "i-over", "i-crate", "i-evac", "i-win"};
         for (int k = 0; k < names.length; k++) {
             Game g = new Game(5); Controls c = new Controls(); c.resize(W, H); g.bests[0] = g.best = 480;
             if (k == 0) { g.openMenu(Level.ISLAND); for (int i = 0; i < 60; i++) g.update(0.016f, 0, 0, 0, 0, false); }

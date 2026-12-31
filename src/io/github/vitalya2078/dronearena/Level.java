@@ -32,6 +32,8 @@ public final class Level {
     final ArrayList<Prop> props = new ArrayList<>();
     /** Маршруты патруля: пары x,z по кругу, отрезки не проходят сквозь препятствия (проверяет IslandTest). */
     public final ArrayList<float[]> routes = new ArrayList<>();
+    /** Где могут стоять ящики с припасами и куда может прийти эвакуация: x, z. */
+    final ArrayList<float[]> loot = new ArrayList<>(), evac = new ArrayList<>();
     /** Дома для мини-карты и тестов: x0, z0, x1, z1. */
     final ArrayList<float[]> houses = new ArrayList<>();
     /** Половина стороны квадрата, за который не вылетают пули и камера. */
@@ -151,6 +153,7 @@ public final class Level {
         l.house(24, 33, 10, 8, NORTH, 0, GABLE);
         l.landmarks();
         l.patrols();
+        l.supplies();
         l.nature();
         l.nav = new Nav(l);
         return l;
@@ -343,6 +346,18 @@ public final class Level {
         routes.add(new float[]{-4, -41, 10, -41, 10, -52, -4, -52});
     }
 
+    private void supplies() {
+        // По ящику в каждом доме (в стороне от дверей) и несколько снаружи.
+        for (int i = 0; i < houses.size(); i++) {
+            float[] h = houses.get(i);
+            loot.add(new float[]{(h[0] + h[2]) / 2 + (i % 2 == 0 ? -1.9f : 1.7f), (h[1] + h[3]) / 2 + 0.2f});
+        }
+        float[][] out = {{-46, 5.5f}, {47, -5.5f}, {6.5f, -44}, {-5.5f, 47}, {41, 40}, {5.5f, 40}, {-46, -27}, {29, -40}, {-50, 27}, {-5.5f, -36}};
+        for (float[] p : out) loot.add(p);
+        float[][] to = {{0, 85}, {-58, 0}, {62, 1}, {-14, -50}, {40, 47}};
+        for (float[] p : to) evac.add(p);
+    }
+
     private boolean free(float x, float z, float pad) {
         if (inland(x, z) < 9) return false;
         if (Math.abs(z) < 4.5f + pad && Math.abs(x) < 50) return false;
@@ -351,6 +366,8 @@ public final class Level {
             Game.Box b = boxes.get(i);
             if (x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad) return false;
         }
+        for (float[] p : loot) if (Math.hypot(x - p[0], z - p[1]) < pad + 1) return false;
+        for (float[] p : evac) if (Math.hypot(x - p[0], z - p[1]) < pad + 3.2) return false;
         for (float[] h : houses) if (x > h[0] - pad && x < h[2] + pad && z > h[1] - pad && z < h[3] + pad) return false;
         for (float[] r : routes) for (int i = 0; i < r.length; i += 2) {
             int j = (i + 2) % r.length;

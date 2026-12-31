@@ -59,7 +59,7 @@ final class Controls {
             else if (box(x, y, arenaX, cardY, cardW, cardH)) pick = Level.ARENA;
             return;
         }
-        if (state == Game.OVER) {
+        if (state == Game.OVER || state == Game.WIN) {
             if (box(x, y, menuX, menuY, menuW, menuH)) toMenu = true; else tap = true;
             return;
         }
@@ -122,7 +122,7 @@ final class Controls {
         float mx, my, yaw, pitch;
         boolean fire;
         synchronized (this) {
-            if (toMenu) { toMenu = false; if (g.state != Game.OVER || g.stateT > 1) g.openMenu(g.level.id); }
+            if (toMenu) { toMenu = false; if ((g.state != Game.OVER && g.state != Game.WIN) || g.stateT > 1) g.openMenu(g.level.id); }
             if (pick >= 0) { if (g.state == Game.MENU) g.startOn(pick); pick = -1; }
             if (tap) { tap = false; g.tap(); }
             if (toggle) { toggle = false; g.toggleView(); }
