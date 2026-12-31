@@ -19,7 +19,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     private final PostFx post = new PostFx(); // постобработка и качество: зона Claude Duet
     private final Reflection refl = new Reflection();
     private final Ambience ambience = new Ambience();
-    private int softProg;
+    private int softProg, skyHdriProg;
+    private final HdriSky hdri = new HdriSky();
     private int width = 1, height = 1;
     private final float[] shifted = new float[16];
 
@@ -40,6 +41,8 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         skyProg = program(Shaders.SKY_V, Shaders.SKY_F, "aPos", "aDir");
         skyFxProg = program(Shaders.SKY_V, Shaders.SKY_FX_F, "aPos", "aDir");
         softProg = program(Shaders.SPRITE_V, Shaders.SOFT_F, "aPos", "aUv", "aCol");
+        skyHdriProg = program(Shaders.SKY_V, Shaders.SKY_HDRI_F, "aPos", "aDir");
+        hdri.init();
         int[] b = new int[3];
         GLES20.glGenBuffers(3, b, 0);
         worldVbo = b[0]; streamVbo = b[1]; shadowVbo = b[2];
@@ -148,7 +151,7 @@ final class GameRenderer implements GLSurfaceView.Renderer {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, shadowVbo);
             attribs(Sprites.STRIDE, 3, 2, 4);
             for (int k = 0; k < 4; k++) {
-                float ox = (k & 1) == 0 ? -0.14f : 0.14f, oz = (k & 2) == 0 ? -0.14f : 0.14f;
+                float ox = (k & 1) == 0 ? -0.06f : 0.06f, oz = (k & 2) == 0 ? -0.06f : 0.06f;
                 System.arraycopy(scene.vp, 0, shifted, 0, 16);
                 for (int r = 0; r < 4; r++) shifted[12 + r] += scene.vp[r] * ox + scene.vp[8 + r] * oz;
                 GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(softProg, "uVP"), 1, false, shifted, 0);
@@ -181,6 +184,20 @@ final class GameRenderer implements GLSurfaceView.Renderer {
     /** Небо на весь экран (или на всю текстуру отражения). */
     private void sky(float[] verts) {
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        if (hdri.wanted(shown)) { // небо с фото-карты
+            GLES20.glUseProgram(skyHdriProg);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, hdri.texture());
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(skyHdriProg, "uSky"), 0);
+            number(skyHdriProg, "uRot", HdriSky.rotation);
+            number(skyHdriProg, "uExposure", 1.3f);
+            upload(streamVbo, verts, verts.length, GLES20.GL_STREAM_DRAW);
+            attribs(5, 2, 3);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+            return;
+        }
         int p = Gfx.quality >= Gfx.MEDIUM ? skyFxProg : skyProg;
         GLES20.glUseProgram(p);
         Level.Look k = shown.look;
@@ -192,6 +209,12 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
     }
 
+    private final float[] mixed = new float[3];
+    private float[] mix(float[] a, float[] b, float t) {
+        for (int i = 0; i < 3; i++) mixed[i] = a[i] + (b[i] - a[i]) * t;
+        return mixed;
+    }
+
     private void useWorld() { useWorld(scene.vp, scene.cam, -1e4f, false); }
 
     /** clipY: не рисовать ниже (проход отражения); reflect: море берёт текстуру отражения. */
@@ -201,8 +224,10 @@ final class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(p, "uVP"), 1, false, vp, 0);
         Level.Look k = shown.look;
         color(p, "uCam", cam);
-        color(p, "uAmbLow", k.ambLow); color(p, "uAmbHigh", k.ambHigh); color(p, "uSun", k.sun);
-        color(p, "uFog", k.fog); number(p, "uFogDen", k.fogDensity); number(p, "uTime", game.time);
+        boolean photo = hdri.wanted(shown); // небо с карты: дымка и свет сверху тоже из неё
+        color(p, "uAmbLow", k.ambLow); color(p, "uAmbHigh", photo ? mix(k.ambHigh, HdriSky.sky, 0.5f) : k.ambHigh);
+        color(p, "uSun", k.sun);
+        color(p, "uFog", photo ? mix(k.fog, HdriSky.fog, 0.7f) : k.fog); number(p, "uFogDen", k.fogDensity); number(p, "uTime", game.time);
         if (p != worldFxProg) return;
         number(p, "uBump", Gfx.quality >= Gfx.HIGH ? 1 : 0);
         number(p, "uClip", clipY);

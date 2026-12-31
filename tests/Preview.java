@@ -74,6 +74,8 @@ public final class Preview implements Hud.Pen {
 
     public static void main(String[] a) throws Exception {
         File out = new File(a[0]); out.mkdirs();
+        String sky = System.getProperty("dronearena.sky"); // кадры с небом HDRI (Claude Duet)
+        if (sky != null) HdriSky.load(new FileInputStream(sky));
         String[] names = {"menu", "third", "first", "wall", "pause", "over", "i-pier", "i-street", "i-first", "i-house", "i-shore", "i-square", "i-over", "i-crate", "i-evac", "i-win"};
         for (int k = 0; k < names.length; k++) {
             Game g = new Game(5); Controls c = new Controls(); c.resize(W, H); g.bests[0] = g.best = 480;

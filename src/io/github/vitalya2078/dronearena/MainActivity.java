@@ -33,6 +33,8 @@ public final class MainActivity extends Activity {
         gl.setEGLContextClientVersion(2);
         gl.setEGLConfigChooser(new Chooser());
         gl.setPreserveEGLContextOnPause(true);
+        int sky = getResources().getIdentifier("sky", "raw", getPackageName()); // небо HDRI, если файл есть
+        if (sky != 0) HdriSky.load(getResources().openRawResource(sky));
         gl.setRenderer(new GameRenderer(game, controls));
 
         FrameLayout root = new FrameLayout(this);
